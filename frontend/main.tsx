@@ -190,10 +190,25 @@ function Setup({ room, onReady }: { room: string | null; onReady: (room: string)
   </main>;
 }
 
-function Track({ title, count, max, kind }: { title: string; count: number; max: number; kind: string }) {
+function Track({ title, count, max, kind, players }: { title: string; count: number; max: number; kind: 'peasant' | 'knight'; players?: number }) {
+  const royalistEffects = players !== undefined && players >= 5
+    ? [
+      players >= 9 ? 'Investigate' : 'No power',
+      players >= 7 ? 'Investigate' : 'No power',
+      players <= 6 ? 'Inspect policies' : 'Special election',
+      'Execute',
+      'Execute + veto',
+      'Royalists win',
+    ]
+    : ['Depends on players', 'Depends on players', 'Depends on players', 'Execute', 'Execute + veto', 'Royalists win'];
   return <div className={`track ${kind}`}>
     <div className="track-heading"><span>{title}</span><strong>{count} <small>/ {max}</small></strong></div>
-    <div className="track-slots" aria-label={`${count} of ${max} ${title} policies enacted`}>{Array.from({ length: max }, (_, i) => <div key={i} className={`slot ${i < count ? 'filled' : ''}`} aria-hidden="true"><span>{i < count ? (kind === 'peasant' ? '⚖' : '♛') : i + 1}</span></div>)}</div>
+    <div className="track-slots" role={kind === 'knight' ? 'list' : undefined} aria-label={`${count} of ${max} ${title} policies enacted`}>{Array.from({ length: max }, (_, i) => kind === 'knight'
+      ? <div key={i} role="listitem" className={`slot royalist-slot ${i >= 2 ? 'danger' : ''} ${i < count ? 'filled' : ''}`} aria-label={`Policy ${i + 1}: ${royalistEffects[i]}${i < count ? ', enacted' : ''}`}>
+        <span className="slot-number" aria-hidden="true">{i < count ? '♛' : i + 1}</span><span>{royalistEffects[i]}</span>
+      </div>
+      : <div key={i} className={`slot ${i < count ? 'filled' : ''}`} aria-hidden="true"><span>{i < count ? '⚖' : i + 1}</span></div>)}</div>
+    {kind === 'knight' && <p className="track-note">From 3 policies, electing the King as Minister wins for royalists. Chaos grants no executive power.</p>}
   </div>;
 }
 
@@ -527,7 +542,7 @@ function App() {
             <div className="board-heading"><span>✦</span><div><h1>The council table</h1><p>THE FATE OF THE REALM IS IN YOUR HANDS</p></div><span>✦</span></div>
             <div className="tracks">
               <Track title="PARLIAMENTARIAN" count={state.peasant ?? 0} max={5} kind="peasant" />
-              <Track title="ROYALIST" count={state.knight ?? 0} max={6} kind="knight" />
+              <Track title="ROYALIST" count={state.knight ?? 0} max={6} kind="knight" players={state.players.length} />
             </div>
             {state.phase !== 'lobby' && <div className="policy-counts" aria-label="Policy deck">
               <span><strong>{state.deckRemaining}</strong> remaining in deck</span>
