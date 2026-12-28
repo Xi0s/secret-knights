@@ -1,0 +1,7 @@
+/vendor/
+/node_modules/
+/dist/
+/*.tsbuildinfo
+/var/
+/.env
+/.phpunit.cache/
