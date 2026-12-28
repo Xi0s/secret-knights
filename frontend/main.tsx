@@ -83,7 +83,7 @@ function Heraldry({ design }: { design: number }) {
   return <svg className={`heraldry heraldry-${design}`} viewBox="0 0 50 58" aria-hidden="true">
     <path className="shield-rim" d="M3 3h44v30c0 12-10 18-22 23C13 51 3 45 3 33z" />
     <path className="shield-field" d="M6 6h38v27c0 10-8 15-19 20C14 48 6 43 6 33z" />
-    <g className="shield-symbol">{symbols[design] ?? symbols[0]}</g>
+    <g className="shield-symbol">{symbols[design % symbols.length] ?? symbols[0]}</g>
   </svg>;
 }
 
@@ -107,11 +107,14 @@ function RulesButton({ className }: { className: string }) {
         <p className="eyebrow">A GAME OF TRUST AND TREACHERY</p>
         <h2 id="rules-title" tabIndex={-1} autoFocus>How to play Secret Knights</h2>
         <h3>Secret allegiances</h3>
-        <p>Play with 5–10 players. One player is the King; the other royalists are knights. Everyone else is a Parliamentarian. Roles are dealt randomly and remain secret until the game ends.</p>
+        <p>Play with 5–20 players. One player is the King; the other royalists are knights. Everyone else is a Parliamentarian. Roles are dealt randomly and remain secret until the game ends.</p>
         <table>
           <caption>Roles by player count</caption>
           <thead><tr><th scope="col">Players</th><th scope="col">King</th><th scope="col">Knights</th><th scope="col">Parliamentarians</th></tr></thead>
-          <tbody>{[[5, 1, 3], [6, 1, 4], [7, 2, 4], [8, 2, 5], [9, 3, 5], [10, 3, 6]].map(([players, knights, parliamentarians]) => <tr key={players}><th scope="row">{players}</th><td>1</td><td>{knights}</td><td>{parliamentarians}</td></tr>)}</tbody>
+          <tbody>{Array.from({ length: 16 }, (_, i) => i + 5).map(players => {
+            const knights = Math.floor((players - 3) / 2);
+            return <tr key={players}><th scope="row">{players}</th><td>1</td><td>{knights}</td><td>{players - knights - 1}</td></tr>;
+          })}</tbody>
         </table>
         <p>Knights know each other and the King. The King does not know the knights, even with 5 or 6 players. Parliamentarians know no other roles. Shields are unrelated to allegiance.</p>
         <h3>Winning</h3>
@@ -120,14 +123,14 @@ function RulesButton({ className }: { className: string }) {
         <p>A randomly chosen player starts as Lord. The Lord nominates another living player as Minister; all living players vote. A majority of living players must vote Aye, so a tie fails. Votes are revealed together. Lordship normally passes to the next living player after each round.</p>
         <p>The last elected Minister cannot be nominated. The last elected Lord is also ineligible unless five or fewer players remain. After three failed elections, the top policy is enacted automatically, term limits are cleared, and no executive power is granted.</p>
         <h3>Legislation and veto</h3>
-        <p>The deck starts with six Parliamentarian and eleven Royalist policies. The elected Lord privately discards one of three drawn policies; the Minister privately enacts one of the remaining two. Chat and voice are unavailable during legislation.</p>
+        <p>For 5–10 players, the deck starts with six Parliamentarian and eleven Royalist policies. For 11–20 players, each count is multiplied by the number of players divided by ten and rounded to the nearest whole card. The elected Lord privately discards one of three drawn policies; the Minister privately enacts one of the remaining two. Chat and voice are unavailable during legislation.</p>
         <p>After five Royalist policies, the Minister may request a veto. If the Lord agrees, both policies are discarded and the failed-election tracker advances. If the Lord refuses, the Minister must enact a policy.</p>
         <h3>Royalist executive powers</h3>
         <p>When a Royalist policy is enacted by a government, its position on the Royalist track may grant the Lord a power. A power must be used before play continues.</p>
         <ul>
           <li><strong>5–6 players:</strong> inspect the next three policies after the third Royalist policy; execute a player after the fourth and fifth.</li>
           <li><strong>7–8 players:</strong> investigate loyalty after the second; call a special election after the third; execute after the fourth and fifth.</li>
-          <li><strong>9–10 players:</strong> investigate loyalty after the first and second; call a special election after the third; execute after the fourth and fifth.</li>
+          <li><strong>9–20 players:</strong> investigate loyalty after the first and second; call a special election after the third; execute after the fourth and fifth.</li>
         </ul>
         <p>Investigations reveal only Royalist or Parliamentarian loyalty, not a role, and a player cannot be investigated twice. A special election chooses the next Lord for one round, then the ordinary order resumes. Executed players cannot vote or act; only the King’s execution reveals a role immediately and ends the game.</p>
         <p>Based on <a href="https://www.secrethitler.com/" target="_blank" rel="noreferrer">Secret Hitler</a> by Mike Boxleiter, Tommy Maranges, and Mac Schubert, adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>.</p>
@@ -167,7 +170,7 @@ function Setup({ room, onReady }: { room: string | null; onReady: (room: string)
       <section className="setup-card">
         <p className="eyebrow">{room ? 'YOU HAVE BEEN SUMMONED' : 'GATHER YOUR COURT'}</p>
         <h2>{room ? 'Join the room' : 'Create a room'}</h2>
-        <p>For 5–10 players. Share the invitation with your fellow players.</p>
+        <p>For 5–20 players. Share the invitation with your fellow players.</p>
         <form onSubmit={submit}>
           <label htmlFor="name">Your name</label>
           <input id="name" autoComplete="nickname" maxLength={24} value={name} onChange={event => setName(event.target.value)} placeholder="Enter your name" required />
@@ -502,10 +505,10 @@ function App() {
     <main className="game-layout">
       <section className="table-stage" aria-label="Game table">
         <div className="candle candle-left" aria-hidden="true"><i /><b /></div><div className="candle candle-right" aria-hidden="true"><i /><b /></div>
-        <div className="seats seats-top" aria-label="Players around the table">
+        <div className={`seats seats-top ${state.players.length > 10 ? 'seats-large' : ''}`} aria-label="Players around the table">
           {state.players.slice(0, topCount).map((player, index) => {
             const role = player.role ?? player.knownRole ?? (player.id === state.me ? state.role : null);
-            return <div className={`seat seat-col-${columns[topCount][index]} ${player.alive ? '' : 'eliminated'} ${player.id === state.me ? 'own-seat' : ''}`} key={player.id}>
+            return <div className={`seat ${topCount <= 5 ? `seat-col-${columns[topCount][index]}` : ''} ${player.alive ? '' : 'eliminated'} ${player.id === state.me ? 'own-seat' : ''}`} key={player.id}>
               <div className="seat-emblem"><Heraldry design={player.heraldry} />{(role === 'knight' || role === 'king') && <RoleMark role={role} />}</div>
               <div className="seat-name" title={player.name}>{player.name}{player.id === state.me && ' (you)'}</div>
               <div className="seat-status">{!player.alive ? 'Eliminated' : player.id === state.lord && state.phase !== 'lobby' ? 'Lord' : player.id === state.minister ? 'Minister' : player.id === state.host ? 'Host' : 'At the table'}</div>
@@ -524,11 +527,11 @@ function App() {
             <section className="action-panel" aria-live="polite"><ActionPanel state={state} send={send} /></section>
           </div>
         </div>
-        <div className="seats seats-bottom">
+        <div className={`seats seats-bottom ${state.players.length > 10 ? 'seats-large' : ''}`}>
           {state.players.slice(topCount).map((player, index) => {
             const bottomCount = state.players.length - topCount;
             const role = player.role ?? player.knownRole ?? (player.id === state.me ? state.role : null);
-            return <div className={`seat seat-col-${columns[bottomCount][bottomCount - index - 1]} ${player.alive ? '' : 'eliminated'} ${player.id === state.me ? 'own-seat' : ''}`} key={player.id}>
+            return <div className={`seat ${bottomCount <= 5 ? `seat-col-${columns[bottomCount][bottomCount - index - 1]}` : ''} ${player.alive ? '' : 'eliminated'} ${player.id === state.me ? 'own-seat' : ''}`} key={player.id}>
               <div className="seat-emblem"><Heraldry design={player.heraldry} />{(role === 'knight' || role === 'king') && <RoleMark role={role} />}</div>
               <div className="seat-name" title={player.name}>{player.name}{player.id === state.me && ' (you)'}</div>
               <div className="seat-status">{!player.alive ? 'Eliminated' : player.id === state.lord && state.phase !== 'lobby' ? 'Lord' : player.id === state.minister ? 'Minister' : player.id === state.host ? 'Host' : 'At the table'}</div>
