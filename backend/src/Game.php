@@ -66,7 +66,22 @@ final class Game
         self::assignMissingHeraldry($game);
         $available = array_values(array_diff(range(0, self::MAX_PLAYERS - 1), array_column($game['players'], 'heraldry')));
         $game['players'][$id] = self::player($name, $available[random_int(0, count($available) - 1)]);
+        if ($game['host'] === null) {
+            $game['host'] = $id;
+        }
         self::event($game, "$name joined the room.");
+    }
+
+    public static function leave(array &$game, string $id): void
+    {
+        self::require($game['phase'] === 'lobby', 'You cannot leave while a game is in session.');
+        self::require(isset($game['players'][$id]), 'Unknown player.');
+        $name = $game['players'][$id]['name'];
+        unset($game['players'][$id]);
+        if ($game['host'] === $id) {
+            $game['host'] = array_key_first($game['players']);
+        }
+        self::event($game, "$name left the room.");
     }
 
     private static function event(array &$game, string $message): void

@@ -255,6 +255,7 @@ function App() {
   const [hostControls, setHostControls] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [copied, setCopied] = useState('');
+  const [leaving, setLeaving] = useState(false);
   const socket = useRef<WebSocket | null>(null);
   const pendingAction = useRef<AbortController | null>(null);
   const signalHandler = useRef<(message: { from: string; signal: Signal }) => void>(() => {});
@@ -488,6 +489,36 @@ function App() {
     enter(newRoom);
     setAuthenticated(true);
   }
+
+  async function leaveRoom() {
+    setLeaving(true);
+    setError('');
+    try {
+      const response = await fetch(appPath('api/leave'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Could not leave the room.');
+      stopVoice.current(false);
+      history.replaceState(null, '', appPath());
+      setAuthenticated(false);
+      setState(null);
+      setRoom(null);
+      setChat('');
+      setChatMessages([]);
+      setHasOlderChat(false);
+      setTransfer('');
+      setHostControls(false);
+      setInviteOpen(false);
+      setCopied('');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not leave the room.');
+    } finally {
+      setLeaving(false);
+    }
+  }
   if (loading) return <main className="centered">Opening the gates…</main>;
   if (!authenticated || !room) return <><Setup room={room} onReady={ready} />{error && <div className="toast" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}</>;
   if (!state) return <main className="centered">{error || 'Connecting to the court…'}</main>;
@@ -506,6 +537,7 @@ function App() {
         <RulesButton className="header-button" />
         <button className="header-button" onClick={() => setInviteOpen(true)}>Invite players</button>
         {state.me === state.host && <button className="header-button" onClick={() => setHostControls(true)}>Host controls</button>}
+        {state.phase === 'lobby' && <button className="header-button" disabled={leaving} onClick={() => void leaveRoom()}>{leaving ? 'Leaving…' : 'Leave room'}</button>}
       </div>
     </header>
     <main className="game-layout">

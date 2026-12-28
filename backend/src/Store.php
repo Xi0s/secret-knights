@@ -112,6 +112,19 @@ final class Store
         });
     }
 
+    public function leave(array $info): void
+    {
+        $this->transaction(function () use ($info) {
+            $game = $this->authenticatedGame($info);
+            Game::leave($game, $info['player']);
+            $stmt = $this->db->prepare('DELETE FROM sessions WHERE room_id = ? AND player_id = ?');
+            $stmt->execute([$info['room'], $info['player']]);
+            $stmt = $this->db->prepare('DELETE FROM transfers WHERE room_id = ? AND player_id = ?');
+            $stmt->execute([$info['room'], $info['player']]);
+            $this->save($info['room'], $game);
+        });
+    }
+
     public function act(array $info, string $action, array $data): void
     {
         if ($action === 'chat') {
