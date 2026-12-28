@@ -54,6 +54,23 @@ function vote(array &$game, bool $yes): void
     }
 }
 
+$lobby = Game::lobby('host', 'Host');
+Game::join($lobby, 'first', 'First');
+Game::join($lobby, 'second', 'Second');
+Game::leave($lobby, 'second');
+check(!isset($lobby['players']['second']) && $lobby['host'] === 'host', 'Leaving must remove only the departing player.');
+Game::leave($lobby, 'host');
+check($lobby['host'] === 'first', 'The next player must become host when the host leaves.');
+Game::leave($lobby, 'first');
+check($lobby['host'] === null && $lobby['players'] === [], 'An empty lobby must have no host.');
+Game::join($lobby, 'returning', 'Host');
+check($lobby['host'] === 'returning', 'The first player to rejoin an empty room must become host.');
+foreach (['nominate', 'vote', 'lord_discard', 'minister_enact', 'veto', 'executive', 'game_over'] as $phase) {
+    $lobby['phase'] = $phase;
+    rejects(function () use (&$lobby) { Game::leave($lobby, 'returning'); }, "Leaving during $phase must fail.");
+    check(isset($lobby['players']['returning']) && $lobby['host'] === 'returning', 'A rejected leave must not change membership.');
+}
+
 $g = Game::lobby('p0', 'Player 0');
 for ($count = 1; $count < 5; ++$count) {
     rejects(fn () => Game::start($g, 'p0'), "Starting with $count players must fail.");

@@ -2,6 +2,8 @@
 
 A noncommercial, medieval-themed multiplayer adaptation of *Secret Hitler* for 5–20 players. Players are secretly Parliamentarians, knights, or the King; the knights and King are royalists. Lord and Minister replace the original government titles. React/TypeScript provides the interface, Symfony/PHP owns the game rules, MariaDB persists rooms, and a PHP WebSocket service sends player-specific updates. Optional voice uses WebRTC through a self-hosted TURN relay.
 
+Players can leave a room while it is in the lobby and rejoin using its invitation link. If the host leaves, the next player becomes host; an empty room remains available until its normal expiry. Leaving is unavailable once a game starts, until the host returns the court to the lobby.
+
 ## Deploy PHP on Linux without containers
 
 ### Worker-free shared-hosting build
