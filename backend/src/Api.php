@@ -152,6 +152,23 @@ final class Api
         });
     }
 
+    public function leave(Request $request): Response
+    {
+        return $this->handle(function () use ($request) {
+            $this->request($request);
+            $store = new Store();
+            $token = (string) $request->cookies->get(Config::cookieName(), '');
+            $session = $store->session($token);
+            if (!$session) {
+                throw new DomainException('Your seat is no longer available.');
+            }
+            $store->leave(['room' => $session['room_id'], 'player' => $session['player_id'], 'token' => $token]);
+            $response = $this->response(['left' => true]);
+            $response->headers->clearCookie(Config::cookieName(), '/', null, str_starts_with((string) getenv('APP_ORIGIN'), 'https://'), true, Cookie::SAMESITE_STRICT);
+            return $response;
+        });
+    }
+
     public function voice(Request $request): Response
     {
         return $this->handle(function () use ($request) {

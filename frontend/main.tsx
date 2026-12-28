@@ -118,21 +118,24 @@ function RulesButton({ className }: { className: string }) {
         </table>
         <p>Knights know each other and the King. The King does not know the knights, even with 5 or 6 players. Parliamentarians know no other roles. Shields are unrelated to allegiance.</p>
         <h3>Winning</h3>
-        <p>Parliamentarians win by enacting five Parliamentarian policies or executing the King. Royalists win by enacting six Royalist policies or electing the King as Minister after three Royalist policies have been enacted.</p>
+        <p>Parliamentarians win by enacting five Parliamentarian policies or executing the King. With 5–10 players, Royalists win by enacting six Royalist policies or electing the King as Minister after three Royalist policies. With 11–20 players, those thresholds are seven and four respectively.</p>
         <h3>Elections</h3>
         <p>A randomly chosen player starts as Lord. The Lord nominates another living player as Minister; all living players vote. A majority of living players must vote Aye, so a tie fails. Votes are revealed together. Lordship normally passes to the next living player after each round.</p>
-        <p>The last elected Minister cannot be nominated. The last elected Lord is also ineligible unless five or fewer players remain. After three failed elections, the top policy is enacted automatically, term limits are cleared, and no executive power is granted.</p>
+        <p>The last elected Minister cannot be nominated. The last elected Lord is also ineligible unless five or fewer players remain. After three failed elections, the top policy is enacted automatically, term limits are cleared, and no executive power or King's beheading is granted.</p>
         <h3>Legislation and veto</h3>
         <p>For 5–10 players, the deck starts with six Parliamentarian and eleven Royalist policies. For 11–20 players, each count is multiplied by the number of players divided by ten and rounded to the nearest whole card. The elected Lord privately discards one of three drawn policies; the Minister privately enacts one of the remaining two. Chat and voice are unavailable during legislation.</p>
-        <p>After five Royalist policies, the Minister may request a veto. If the Lord agrees, both policies are discarded and the failed-election tracker advances. If the Lord refuses, the Minister must enact a policy.</p>
+        <p>After five Royalist policies (six with 11–20 players), the Minister may request a veto. If the Lord agrees, both policies are discarded and the failed-election tracker advances. If the Lord refuses, the Minister must enact a policy.</p>
         <h3>Royalist executive powers</h3>
         <p>When a Royalist policy is enacted by a government, its position on the Royalist track may grant the Lord a power. A power must be used before play continues.</p>
         <ul>
           <li><strong>5–6 players:</strong> inspect the next three policies after the third Royalist policy; execute a player after the fourth and fifth.</li>
           <li><strong>7–8 players:</strong> investigate loyalty after the second; call a special election after the third; execute after the fourth and fifth.</li>
-          <li><strong>9–20 players:</strong> investigate loyalty after the first and second; call a special election after the third; execute after the fourth and fifth.</li>
+          <li><strong>9–10 players:</strong> investigate loyalty after the first and second; call a special election after the third; execute after the fourth and fifth.</li>
+          <li><strong>11–20 players:</strong> investigate loyalty after the first three; call a special election after the fourth; execute after the fifth and sixth.</li>
         </ul>
         <p>Investigations reveal only Royalist or Parliamentarian loyalty, not a role, and a player cannot be investigated twice. A special election chooses the next Lord for one round, then the ordinary order resumes. Executed players cannot vote or act; only the King’s execution reveals a role immediately and ends the game.</p>
+        <h3>The King's secret beheading</h3>
+        <p>With 9–14 players, after the third Parliamentarian policy, the King secretly chooses another living player to behead. With 15–20 players, this also happens after the fourth Parliamentarian policy. Policies enacted after failed elections count on the track but do not trigger beheadings. The victim is announced, but the King's identity remains secret. Beheaded players are eliminated without revealing their role.</p>
         <p>Based on <a href="https://www.secrethitler.com/" target="_blank" rel="noreferrer">Secret Hitler</a> by Mike Boxleiter, Tommy Maranges, and Mac Schubert, adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>.</p>
       </div>
       <div className="rules-footer"><button type="button" className="primary" onClick={() => dialog.current?.close()}>Close rules</button></div>
@@ -243,10 +246,11 @@ function ActionPanel({ state, send }: { state: GameState; send: Send }) {
     const title = state.phase === 'lord_discard' ? 'The Lord is reviewing policies' : 'The Minister is enacting a policy';
     return <div><p className="eyebrow">LEGISLATIVE SESSION</p><h3>{canChoose ? (isLord ? 'Discard one policy' : 'Enact one policy') : title}</h3><p>Chat and voice are unavailable until legislation ends.</p>
       {canChoose && <div className="policy-choices">{state.hand?.map((policy, index) => <button key={index} className={`policy ${policy}`} onClick={() => send(isLord ? 'discard' : 'enact', { index })}><span aria-hidden="true">{policy === 'peasant' ? '⚖' : '♛'}</span><strong>{policyName(policy)}</strong><small>{isLord ? 'Discard' : 'Enact'}</small></button>)}</div>}
-      {isMinister && state.phase === 'minister_enact' && (state.knight ?? 0) >= 5 && !state.vetoDenied && <button className="secondary" onClick={() => send('request_veto')}>Request a veto</button>}
+      {isMinister && state.phase === 'minister_enact' && (state.knight ?? 0) >= (state.players.length > 10 ? 6 : 5) && !state.vetoDenied && <button className="secondary" onClick={() => send('request_veto')}>Request a veto</button>}
     </div>;
   }
   if (state.phase === 'veto') return <div><p className="eyebrow">VETO REQUESTED</p><h3>{isLord ? 'Respond to the veto' : 'The Lord is considering a veto'}</h3>{isLord && <div className="button-row"><button className="primary" onClick={() => send('veto', { yes: true })}>Agree</button><button className="secondary" onClick={() => send('veto', { yes: false })}>Refuse</button></div>}</div>;
+  if (state.phase === 'beheading') return <div><p className="eyebrow">SECRET BEHEADING</p><h3>{state.role === 'king' ? 'Choose a player to behead' : 'The King is choosing a player'}</h3>{state.role === 'king' && choice(selectable, 'behead', 'Living player')}</div>;
   if (state.phase === 'executive') {
     const labels = { peek: 'Inspect the next three policies', investigate: 'Investigate loyalty', special: 'Call a special election', execute: 'Execute a player' };
     const power = state.power!;
@@ -270,6 +274,7 @@ function App() {
   const [hostControls, setHostControls] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [copied, setCopied] = useState('');
+  const [leaving, setLeaving] = useState(false);
   const socket = useRef<WebSocket | null>(null);
   const pendingAction = useRef<AbortController | null>(null);
   const signalHandler = useRef<(message: { from: string; signal: Signal }) => void>(() => {});
@@ -503,6 +508,36 @@ function App() {
     enter(newRoom);
     setAuthenticated(true);
   }
+
+  async function leaveRoom() {
+    setLeaving(true);
+    setError('');
+    try {
+      const response = await fetch(appPath('api/leave'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Could not leave the room.');
+      stopVoice.current(false);
+      history.replaceState(null, '', appPath());
+      setAuthenticated(false);
+      setState(null);
+      setRoom(null);
+      setChat('');
+      setChatMessages([]);
+      setHasOlderChat(false);
+      setTransfer('');
+      setHostControls(false);
+      setInviteOpen(false);
+      setCopied('');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not leave the room.');
+    } finally {
+      setLeaving(false);
+    }
+  }
   if (loading) return <main className="centered">Opening the gates…</main>;
   if (!authenticated || !room) return <><Setup room={room} onReady={ready} />{error && <div className="toast" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}</>;
   if (!state) return <main className="centered">{error || 'Connecting to the court…'}</main>;
@@ -521,6 +556,7 @@ function App() {
         <RulesButton className="header-button" />
         <button className="header-button" onClick={() => setInviteOpen(true)}>Invite players</button>
         {state.me === state.host && <button className="header-button" onClick={() => setHostControls(true)}>Host controls</button>}
+        {state.phase === 'lobby' && <button className="header-button" disabled={leaving} onClick={() => void leaveRoom()}>{leaving ? 'Leaving…' : 'Leave room'}</button>}
       </div>
     </header>
     <main className="game-layout">
@@ -542,7 +578,7 @@ function App() {
             <div className="board-heading"><span>✦</span><div><h1>The council table</h1><p>THE FATE OF THE REALM IS IN YOUR HANDS</p></div><span>✦</span></div>
             <div className="tracks">
               <Track title="PARLIAMENTARIAN" count={state.peasant ?? 0} max={5} kind="peasant" />
-              <Track title="ROYALIST" count={state.knight ?? 0} max={6} kind="knight" players={state.players.length} />
+              <Track title="ROYALIST" count={state.knight ?? 0} max={state.players.length > 10 ? 7 : 6} kind="knight" players={state.players.length} />
             </div>
             {state.phase !== 'lobby' && <div className="policy-counts" aria-label="Policy deck">
               <span><strong>{state.deckRemaining}</strong> remaining in deck</span>
