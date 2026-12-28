@@ -152,6 +152,8 @@ Install PHP 8.3+, Composer, Node.js 22+, and a MariaDB instance. Configure envir
 
 Run `php backend/tests/game.php` for the game engine checks, `php backend/tests/room_code.php` for room-code checks, `php backend/tests/store.php` against an initialized test database for storage checks, and `npm run build` for the frontend type-check and production bundle.
 
+Run `node --experimental-strip-types --test frontend/policyTracks.test.mjs` with Node.js 22.6+ for the policy track display checks.
+
 Run `php backend/tests/config.php` for root/subfolder configuration and Apache API path handling checks.
 
 Run `php backend/tests/polling.php` against an initialized test database with `APP_TRANSPORT=polling` for HTTP gameplay, chat, privacy, revocation, and inactivity checks.

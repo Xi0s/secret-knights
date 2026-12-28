@@ -4,6 +4,7 @@ import type { GameState, Player, Role, Send, Signal } from './types';
 import { useVoice } from './useVoice';
 import { appPath } from './paths';
 import { polling } from './transport';
+import { policyTracks } from './policyTracks';
 import './style.css';
 
 async function post(url: string, data: object): Promise<{ room: string }> {
@@ -193,10 +194,17 @@ function Setup({ room, onReady }: { room: string | null; onReady: (room: string)
   </main>;
 }
 
-function Track({ title, count, max, kind }: { title: string; count: number; max: number; kind: string }) {
+function Track({ title, count, kind, players }: { title: string; count: number; kind: 'peasant' | 'knight'; players: number }) {
+  const tracks = policyTracks(players);
+  const effects = kind === 'knight' ? tracks.royalist : tracks.parliamentarian;
+  const max = effects.length;
   return <div className={`track ${kind}`}>
     <div className="track-heading"><span>{title}</span><strong>{count} <small>/ {max}</small></strong></div>
-    <div className="track-slots" aria-label={`${count} of ${max} ${title} policies enacted`}>{Array.from({ length: max }, (_, i) => <div key={i} className={`slot ${i < count ? 'filled' : ''}`} aria-hidden="true"><span>{i < count ? (kind === 'peasant' ? '⚖' : '♛') : i + 1}</span></div>)}</div>
+    <div className="track-slots" role="list" aria-label={`${count} of ${max} ${title} policies enacted`}>{effects.map((effect, i) =>
+      <div key={i} role="listitem" className={`slot policy-slot ${kind === 'knight' && tracks.kingElectionThreshold !== null && i + 1 >= tracks.kingElectionThreshold ? 'danger' : ''} ${i < count ? 'filled' : ''}`} aria-label={`Policy ${i + 1}: ${effect}${i < count ? ', enacted' : ''}`}>
+        <span className="slot-number" aria-hidden="true">{i < count ? (kind === 'peasant' ? '⚖' : '♛') : i + 1}</span><span>{effect}</span>
+      </div>)}</div>
+    {kind === 'knight' && <p className="track-note">{tracks.kingElectionThreshold === null ? 'King election threshold depends on player count.' : `From ${tracks.kingElectionThreshold} policies, electing the King as Minister wins for royalists.`} Chaos grants no executive power or beheading.</p>}
   </div>;
 }
 
@@ -562,8 +570,8 @@ function App() {
           <div className="table-inlay">
             <div className="board-heading"><span>✦</span><div><h1>The council table</h1><p>THE FATE OF THE REALM IS IN YOUR HANDS</p></div><span>✦</span></div>
             <div className="tracks">
-              <Track title="PARLIAMENTARIAN" count={state.peasant ?? 0} max={5} kind="peasant" />
-              <Track title="ROYALIST" count={state.knight ?? 0} max={state.players.length > 10 ? 7 : 6} kind="knight" />
+              <Track title="PARLIAMENTARIAN" count={state.peasant ?? 0} kind="peasant" players={state.players.length} />
+              <Track title="ROYALIST" count={state.knight ?? 0} kind="knight" players={state.players.length} />
             </div>
             {state.phase !== 'lobby' && <div className="policy-counts" aria-label="Policy deck">
               <span><strong>{state.deckRemaining}</strong> remaining in deck</span>
