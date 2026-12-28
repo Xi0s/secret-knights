@@ -141,6 +141,9 @@ final class Api
     public function voice(Request $request): Response
     {
         return $this->handle(function () use ($request) {
+            if (Config::transport() === 'polling') {
+                throw new DomainException('Voice is disabled in the shared-hosting build.');
+            }
             $store = new Store();
             $session = $store->session((string) $request->cookies->get(Config::cookieName(), ''));
             if (!$session) {
@@ -158,6 +161,44 @@ final class Api
                 'credential' => base64_encode(hash_hmac('sha1', $username, $secret, true)),
             ]);
         });
+    }
+
+    private function polling(Request $request, bool $action): Response
+    {
+        return $this->handle(function () use ($request, $action) {
+            if (Config::transport() !== 'polling') {
+                throw new DomainException('HTTP polling is not enabled.');
+            }
+            $data = $action ? $this->request($request) : [];
+            $store = new Store();
+            $token = (string) $request->cookies->get(Config::cookieName(), '');
+            $session = $store->session($token);
+            if (!$session) {
+                return $this->response(['error' => 'Your seat is no longer available.'])->setStatusCode(401);
+            }
+            $info = ['room' => $session['room_id'], 'player' => $session['player_id'], 'token' => $token];
+            $store->throttle(($action ? 'action:' : 'poll:') . $info['room'] . ':' . $info['player'], $action ? 100 : 60, 60);
+            if ($action) {
+                if (!isset($data['action']) || !is_string($data['action'])) {
+                    throw new DomainException('Invalid action.');
+                }
+                if ($data['action'] === 'transfer') {
+                    return $this->response(['type' => 'transfer', 'claim' => $store->transfer($info, (string) ($data['target'] ?? ''))]);
+                }
+                $store->act($info, $data['action'], $data);
+            }
+            return $this->response(['type' => 'state', 'state' => $store->state($info)]);
+        });
+    }
+
+    public function state(Request $request): Response
+    {
+        return $this->polling($request, false);
+    }
+
+    public function action(Request $request): Response
+    {
+        return $this->polling($request, true);
     }
 
     public function chat(Request $request): Response

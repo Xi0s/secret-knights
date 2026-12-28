@@ -2,7 +2,76 @@
 
 A noncommercial, medieval-themed multiplayer adaptation of *Secret Hitler* for 5–10 players. Players are secretly Parliamentarians, knights, or the King; the knights and King are royalists. Lord and Minister replace the original government titles. React/TypeScript provides the interface, Symfony/PHP owns the game rules, MariaDB persists rooms, and a PHP WebSocket service sends player-specific updates. Optional voice uses WebRTC through a self-hosted TURN relay.
 
-## Run on a Linux server
+## Deploy PHP on Linux without containers
+
+### Worker-free shared-hosting build
+
+Run **`npm ci && npm run build:polling`** locally with PHP 8.3+, Composer, and Node.js 22+ installed. This single build path sets `APP_TRANSPORT=polling` automatically for the frontend and packaged backend configuration, and produces:
+
+- `dist/secret-knights-polling-frontend.tar.gz`: compiled frontend and matching root `.htaccess`.
+- `dist/secret-knights-polling-backend.tar.gz`: private PHP application/dependencies/configuration template, public `/api/` entry point, and matching root `.htaccess`.
+- `dist/secret-knights-shared.tar.gz`: both together for one upload.
+
+Use the combined archive, or extract both separate archives into the same staging directory before arranging the files on the server. `npm run build:shared` is an alias of this same build path. No Node.js, Composer, Docker, WebSocket worker, reverse proxy, or TURN server is required on the hosting account.
+
+Extract outside the web root, place `app/` at `/home/account/app/`, and copy **all** contents of `public/`, including both `.htaccess` files, into `/home/account/public_html/`. Use the cPanel database/PHP setup below. Copy `app/.env.example` to `app/.env`, configure the database, origin and two distinct random secrets (`APP_SECRET` and `DATABASE_PASSWORD`), and keep `APP_TRANSPORT=polling`. Do not replace the bundled frontend with the ordinary WebSocket build. Subfolder builds use, for example, `APP_BASE_PATH=/games/knights/ npm run build:polling`; set the same path in the server's `.env` and adjust the private `$appDirectory` when the API is in a physical subfolder.
+
+Gameplay, text chat, host removal, and seat transfers use authenticated HTTP requests. Each browser requests player-specific state every two seconds after the previous request finishes, with backoff on failures; polling does not extend the room's 24-hour inactivity deadline. Actions are not automatically retried after a network failure, because they may already have completed. Updates are less immediate than WebSockets and multiple tabs can share a seat. **Built-in voice is disabled** in this build, including the TURN credentials endpoint.
+
+In cPanel **Cron Jobs**, optionally schedule `php /home/account/app/backend/bin/cleanup.php` hourly using your provider's PHP 8.3+ CLI path. This short-lived command deletes expired rooms, rate-limit entries, and transfer links; it is not a persistent worker. Room/session expiry is enforced on requests even without the cron job, but stale rows otherwise accumulate. Keep the job's error reporting enabled.
+
+The ordinary `npm run build` / PHP-only bundle below retains WebSocket support and its existing voice behavior.
+
+#### Test polling with Docker Compose
+
+Copy `.env.example` to `.env` and set valid, distinct `APP_SECRET`, `DATABASE_PASSWORD`, and `MYSQL_ROOT_PASSWORD` values. Run `docker compose -p secret-knights-polling -f docker-compose-polling.yml up -d --build`. This **standalone** secondary Compose file uses the same database/app setup, forces `APP_TRANSPORT=polling` at frontend build time and PHP runtime, and starts only `db` and `app`; do not combine it with `compose.yaml` using multiple `-f` arguments. TURN values are unused and may be omitted.
+
+Use the existing HTTPS reverse proxy setup for `127.0.0.1:8080`, without the `/socket` location. For local testing only, set `APP_ORIGIN=http://localhost:8080` and visit that origin directly. Keep `APP_BASE_PATH` consistent with the build/runtime. The distinct project name isolates the test database volume; stop the ordinary stack first if it is already using port 8080. Stop testing with `docker compose -p secret-knights-polling -f docker-compose-polling.yml down`; the database volume is retained.
+
+### PHP-only bundle with a WebSocket worker
+
+Run `bash deploy/package-php.sh` on a machine with PHP 8.3+ and Composer. This creates `dist/secret-knights-php.tar.gz` with production Composer dependencies and an Apache front controller in `public/api/`; no Docker or Node.js is needed to package the backend. You can pass an output archive path as the first argument. The bundle excludes local secrets, tests, frontend files, and runtime caches.
+
+1. Upload the archive, for example with `scp dist/secret-knights-php.tar.gz deploy@server:/tmp/`, and extract it into `/srv/secret-knights`: `sudo mkdir -p /srv/secret-knights && sudo tar -xzf /tmp/secret-knights-php.tar.gz -C /srv/secret-knights`. Keep `app/` **outside the web root**; expose only `public/`. The resulting layout is `app/backend/`, `app/vendor/`, and `public/api/index.php`.
+2. Install PHP 8.3+ with `pdo_mysql`, `mbstring`, and CLI `pcntl`/`posix`, Apache with a PHP handler (PHP-FPM or mod_php), and MariaDB on the server. Create a database and a dedicated database user, then import `app/backend/schema.sql` into the empty database. Imports are initial setup, not an update/migration command.
+3. Copy `app/.env.example` to `app/.env`. Set `DATABASE_URL=mysql:host=127.0.0.1;dbname=secret_knights;charset=utf8mb4` (or your database host), `DATABASE_USER`, `DATABASE_PASSWORD`, `APP_ORIGIN`, `APP_SECRET`, `TURN_HOST`, and `TURN_SECRET`. Use distinct randomly generated secrets as described below. Keep `APP_BASE_PATH=/` when the frontend is at `/` and the API is at `/api/`; **do not set it to `/api/`**. Restrict `.env` to the deployment owner and PHP service group, for example mode `0640`. Make only `app/var/` writable by the PHP service user: `sudo chown -R www-data:www-data /srv/secret-knights/app/var`.
+4. Enable Apache `mod_rewrite` and configure your HTTPS virtual host with the following mapping. Configure the PHP handler, certificates, and security headers as appropriate for your server; `.htaccess` alone does not enable PHP execution. Do not expose PHP source files through a static-only web server.
+
+   ```apache
+   Alias "/api/" "/srv/secret-knights/public/api/"
+   <Directory "/srv/secret-knights/public/api">
+       Require all granted
+       AllowOverride FileInfo Options Indexes
+       Options -Indexes -MultiViews
+   </Directory>
+   ```
+
+   Restart/reload Apache after configuring it. Requests such as `/api/rooms` are rewritten to `public/api/index.php`, keeping the existing API routes. Upload the frontend separately to the same HTTPS origin using `npm ci && npm run build`; copy `dist/` contents to your document root, but use the PHP bundle's `public/.htaccess` instead of the frontend build's `.htaccess`. The bundle's root rewrite rule sends API requests to `api/index.php` rather than the Docker entry point. The API bundle does not include the frontend. Exclude `/api/` from any other frontend/proxy catch-all routing.
+5. Multiplayer also needs the native WebSocket process. Copy `secret-knights-socket.service` to `/etc/systemd/system/`, adjust its PHP binary, service user, and paths if needed, then run `sudo systemctl daemon-reload && sudo systemctl enable --now secret-knights-socket`. Proxy `/socket` to `127.0.0.1:8081` with WebSocket upgrades and the original `Origin` header as in the nginx example below (or use Apache `mod_proxy`/`mod_proxy_http`). The process binds port 8081 on all interfaces, so block external access to that port with the host firewall. Install/configure native coturn with `docker/turnserver.conf` and the TURN settings below if voice is required; the API still requires valid TURN configuration even when voice is unused.
+
+For subfolder hosting, set the same `APP_BASE_PATH`, such as `/games/knights/`, on the frontend build and in `app/.env`, map `/games/knights/api/` to `public/api/`, and proxy `/games/knights/socket`. The API entry point preserves the `/api/` route segment under either layout.
+
+For updates, back up `app/.env` and the database, enable maintenance mode at your web server, replace the bundle's files, clear the generated contents of `app/var/cache/` if present, restore ownership of `app/var/`, and restart the WebSocket service and PHP-FPM (or Apache with mod_php) before ending maintenance mode. Extraction does not remove obsolete files; remove retired application files deliberately or deploy into a fresh release directory while retaining the server-only `.env`. Never copy the private `app/` directory into `/api/` or publish `.env`, `vendor/`, or the SQL schema.
+
+### cPanel / shared hosting
+
+The PHP bundle supports Apache-compatible cPanel hosting; you do not need root access, Docker, Composer, or Node.js **on the hosting account**. Build the archive and frontend locally, then upload through File Manager, SFTP, or FTP. Enable PHP 8.3+ for the domain in **MultiPHP Manager** or the provider's PHP selector, with `pdo_mysql` and `mbstring`. Confirm that `.htaccess` rewriting is supported and keep any cPanel-generated PHP handler directives when merging `.htaccess` files.
+
+For a typical account, extract the archive outside `public_html` and arrange the files as follows:
+
+```text
+/home/account/app/                 # private backend, vendor, .env and var
+/home/account/public_html/api/     # bundle's public/api contents, including .htaccess
+/home/account/public_html/         # frontend dist contents and bundle's public/.htaccess
+```
+
+Do not upload the entire archive into `public_html`. Show hidden files in File Manager so both `.htaccess` files and `.env.example` are visible. The default API bootstrap automatically finds the private `app/` sibling of `public_html`. For addon domains with a different document root, or a physical subfolder such as `public_html/games/knights/api/`, edit `$appDirectory` in `api/index.php` to the absolute private path, e.g. `'/home/account/app'`. Keep that directory outside **every** domain's document root. For subfolder frontends, change `RewriteBase /` in the bundle's root `.htaccess` to the matching `APP_BASE_PATH`.
+
+Create the database and user in **MySQL Database Wizard**, grant privileges to that database, and import `app/backend/schema.sql` through **phpMyAdmin**. cPanel often prefixes database and user names with the account name; use those complete names in `app/.env` and the database host supplied by your provider (often `localhost`). Set the origin and secrets as above. Make `app/var/` writable by the account's PHP process; use ownership and restrictive permissions, **not `0777`**. Preserve the generated PHP handler and unrelated domain rules when merging the bundle's root `.htaccess`, and ensure its `api/index.php` rule precedes existing SPA catch-all rules.
+
+**WebSocket-build limitation:** The ordinary PHP-only bundle still requires a persistent WebSocket worker and same-origin `/socket` proxy for multiplayer. Many shared hosts prohibit these; use `npm run build:shared` instead. The supplied systemd unit is only for administrator-managed Linux servers. Voice in the WebSocket build additionally requires a reachable TURN server.
+
+## Run on a Linux server with Docker
 
 You need Docker Engine with Docker Compose, a public domain, a public IP address, and an HTTPS reverse proxy with certificates you manage.
 
@@ -76,6 +145,10 @@ Install PHP 8.3+, Composer, Node.js 22+, and a MariaDB instance. Configure envir
 Run `php backend/tests/game.php` for the game engine checks, `php backend/tests/store.php` against an initialized test database for storage checks, and `npm run build` for the frontend type-check and production bundle.
 
 Run `php backend/tests/config.php` for root/subfolder configuration and Apache API path handling checks.
+
+Run `php backend/tests/polling.php` against an initialized test database with `APP_TRANSPORT=polling` for HTTP gameplay, chat, privacy, revocation, and inactivity checks.
+
+After extracting a PHP deployment bundle, run `php backend/tests/deployment.php /path/to/extracted-bundle` to check its private/public layout and root/subfolder front-controller routing without a database. Pass `public_html` as a second argument after arranging the bundle in a cPanel-style layout.
 
 The storage tests include SQL-injection payloads and verify native prepared statements. To verify a test TURN server using the supplied configuration, run `TURN_SECRET=<test-server-secret> python3 backend/tests/turn.py --host <test-server-ip> --port 3478`. The server must support IPv4 and IPv6 allocations. This checks authenticated permission denial for non-public addresses and acceptance for public peers without sending traffic to those peers.
 

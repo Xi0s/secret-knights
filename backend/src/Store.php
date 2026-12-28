@@ -88,6 +88,77 @@ final class Store
         return $json === false ? null : json_decode($json, true, 512, JSON_THROW_ON_ERROR);
     }
 
+    private function authenticatedGame(array $info): array
+    {
+        $game = $this->lockedGame($info['room']);
+        $session = $this->session($info['token']);
+        if (!$session || $session['room_id'] !== $info['room'] || $session['player_id'] !== $info['player']
+            || !isset($game['players'][$info['player']])) {
+            throw new DomainException('Your seat has been transferred or removed.');
+        }
+        return $game;
+    }
+
+    public function state(array $info): array
+    {
+        return $this->transaction(function () use ($info) {
+            $game = $this->authenticatedGame($info);
+            $view = Game::view($game, $info['player']);
+            $chat = $this->chat($info['room']);
+            $view['chat'] = $chat['messages'];
+            $view['hasOlderChat'] = $chat['hasMore'];
+            $view['voice'] = [];
+            return $view;
+        });
+    }
+
+    public function act(array $info, string $action, array $data): void
+    {
+        if ($action === 'chat') {
+            $this->throttle('chat:' . $info['room'] . ':' . $info['player'], 20, 60);
+        }
+        $this->transaction(function () use ($info, $action, $data) {
+            $game = $this->authenticatedGame($info);
+            if ($action === 'remove') {
+                $target = (string) ($data['target'] ?? '');
+                if ($game['phase'] !== 'lobby' || $info['player'] !== $game['host'] || $target === $game['host'] || !isset($game['players'][$target])) {
+                    throw new DomainException('Only the host can remove another player in the lobby.');
+                }
+                $name = $game['players'][$target]['name'];
+                unset($game['players'][$target]);
+                $game['events'][] = $name . ' was removed from the room.';
+                $stmt = $this->db->prepare('DELETE FROM sessions WHERE room_id = ? AND player_id = ?');
+                $stmt->execute([$info['room'], $target]);
+                $stmt = $this->db->prepare('DELETE FROM transfers WHERE room_id = ? AND player_id = ?');
+                $stmt->execute([$info['room'], $target]);
+            } else {
+                Game::act($game, $info['player'], $action, $data);
+                if ($action === 'chat') {
+                    $message = array_pop($game['chat']);
+                    $stmt = $this->db->prepare('INSERT INTO chat_messages (room_id, name, message) VALUES (?, ?, ?)');
+                    $stmt->execute([$info['room'], $message['name'], $message['text']]);
+                }
+            }
+            $this->save($info['room'], $game);
+        });
+    }
+
+    public function transfer(array $info, string $target): string
+    {
+        return $this->transaction(function () use ($info, $target) {
+            $game = $this->authenticatedGame($info);
+            if ($game['host'] !== $info['player'] || !isset($game['players'][$target])) {
+                throw new DomainException('Only the host can transfer an existing seat.');
+            }
+            $claim = self::token();
+            $stmt = $this->db->prepare('DELETE FROM transfers WHERE room_id = ? AND player_id = ?');
+            $stmt->execute([$info['room'], $target]);
+            $stmt = $this->db->prepare('INSERT INTO transfers (token_hash, room_id, player_id, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 15 MINUTE))');
+            $stmt->execute([self::hash($claim), $info['room'], $target]);
+            return $claim;
+        });
+    }
+
     public function chat(string $room, ?string $before = null): array
     {
         $sql = 'SELECT CAST(id AS CHAR) AS id, name, message AS text FROM chat_messages WHERE room_id = ?';

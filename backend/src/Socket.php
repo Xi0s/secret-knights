@@ -88,37 +88,7 @@ final class Socket
                 $this->transfer($from, $info, $data);
                 return;
             }
-            if ($action === 'chat') {
-                $this->store->throttle('chat:' . $info['room'] . ':' . $info['player'], 20, 60);
-            }
-            $this->store->transaction(function () use ($info, $action, $data) {
-                $game = $this->store->lockedGame($info['room']);
-                $session = $this->store->session($info['token']);
-                if (!$session || $session['room_id'] !== $info['room'] || $session['player_id'] !== $info['player']) {
-                    throw new DomainException('Your seat has been transferred or removed.');
-                }
-                if ($action === 'remove') {
-                    $target = (string) ($data['target'] ?? '');
-                    if ($game['phase'] !== 'lobby' || $info['player'] !== $game['host'] || $target === $game['host'] || !isset($game['players'][$target])) {
-                        throw new DomainException('Only the host can remove another player in the lobby.');
-                    }
-                    $name = $game['players'][$target]['name'];
-                    unset($game['players'][$target]);
-                    $game['events'][] = $name . ' was removed from the room.';
-                    $stmt = $this->store->db->prepare('DELETE FROM sessions WHERE room_id = ? AND player_id = ?');
-                    $stmt->execute([$info['room'], $target]);
-                    $stmt = $this->store->db->prepare('DELETE FROM transfers WHERE room_id = ? AND player_id = ?');
-                    $stmt->execute([$info['room'], $target]);
-                } else {
-                    Game::act($game, $info['player'], $action, $data);
-                    if ($action === 'chat') {
-                        $message = array_pop($game['chat']);
-                        $stmt = $this->store->db->prepare('INSERT INTO chat_messages (room_id, name, message) VALUES (?, ?, ?)');
-                        $stmt->execute([$info['room'], $message['name'], $message['text']]);
-                    }
-                }
-                $this->store->save($info['room'], $game);
-            });
+            $this->store->act($info, $action, $data);
             $this->broadcast($info['room']);
         } catch (DomainException | \JsonException $e) {
             $this->send($from, ['type' => 'error', 'message' => $e->getMessage()]);
@@ -136,18 +106,7 @@ final class Socket
     private function transfer(TcpConnection $from, array $info, array $data): void
     {
         $target = (string) ($data['target'] ?? '');
-        $claim = $this->store->transaction(function () use ($info, $target) {
-            $game = $this->store->lockedGame($info['room']);
-            if ($game['host'] !== $info['player'] || !isset($game['players'][$target])) {
-                throw new DomainException('Only the host can transfer an existing seat.');
-            }
-            $claim = Store::token();
-            $stmt = $this->store->db->prepare('DELETE FROM transfers WHERE room_id = ? AND player_id = ?');
-            $stmt->execute([$info['room'], $target]);
-            $stmt = $this->store->db->prepare('INSERT INTO transfers (token_hash, room_id, player_id, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 15 MINUTE))');
-            $stmt->execute([Store::hash($claim), $info['room'], $target]);
-            return $claim;
-        });
+        $claim = $this->store->transfer($info, $target);
         $this->send($from, ['type' => 'transfer', 'claim' => $claim]);
     }
 

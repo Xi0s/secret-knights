@@ -6,7 +6,8 @@ COPY index.html tsconfig.json vite.config.ts ./
 COPY frontend ./frontend
 COPY public ./public
 ARG APP_BASE_PATH=/
-RUN APP_BASE_PATH="$APP_BASE_PATH" npm run build
+ARG APP_TRANSPORT=websocket
+RUN APP_BASE_PATH="$APP_BASE_PATH" APP_TRANSPORT="$APP_TRANSPORT" npm run build
 
 FROM composer:2 AS dependencies
 WORKDIR /app

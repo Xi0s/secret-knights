@@ -37,5 +37,7 @@ final class Kernel extends BaseKernel
         $routes->add('api_session', '/api/session')->controller([Api::class, 'session'])->methods(['GET']);
         $routes->add('api_voice', '/api/voice')->controller([Api::class, 'voice'])->methods(['GET']);
         $routes->add('api_chat', '/api/chat')->controller([Api::class, 'chat'])->methods(['GET']);
+        $routes->add('api_state', '/api/state')->controller([Api::class, 'state'])->methods(['GET']);
+        $routes->add('api_action', '/api/action')->controller([Api::class, 'action'])->methods(['POST']);
     }
 }
