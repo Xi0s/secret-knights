@@ -176,6 +176,11 @@ final class Game
         self::event($game, $reason);
     }
 
+    private static function royalistOffset(array $game): int
+    {
+        return count($game['players']) > 10 ? 1 : 0;
+    }
+
     private static function enact(array &$game, string $policy, bool $chaos = false): void
     {
         ++$game[$policy];
@@ -185,16 +190,25 @@ final class Game
             self::end($game, 'peasant', 'Parliament wins by enacting five policies.');
             return;
         }
-        if ($game['knight'] >= 6) {
-            self::end($game, 'knight', 'The royalists win by enacting six policies.');
+        $offset = self::royalistOffset($game);
+        if ($game['knight'] >= 6 + $offset) {
+            self::end($game, 'knight', 'The royalists win by enacting ' . (6 + $offset) . ' policies.');
             return;
         }
         self::refill($game);
+        $count = count($game['players']);
+        if ($policy === 'peasant' && !$chaos && $count >= 9 && ($game['peasant'] === 3 || ($count > 14 && $game['peasant'] === 4))) {
+            $game['phase'] = 'beheading';
+            self::event($game, 'The King must secretly choose a player to behead.');
+            return;
+        }
         if ($policy === 'knight' && !$chaos) {
-            $count = count($game['players']);
             $track = $count <= 6
                 ? [null, null, 'peek', 'execute', 'execute']
                 : ($count <= 8 ? [null, 'investigate', 'special', 'execute', 'execute'] : ['investigate', 'investigate', 'special', 'execute', 'execute']);
+            if ($offset) {
+                array_unshift($track, 'investigate');
+            }
             $power = $track[$game['knight'] - 1];
             if ($power !== null) {
                 $game['power'] = $power;
@@ -273,11 +287,11 @@ final class Game
                     $game['lastLord'] = $game['lord'];
                     $game['lastMinister'] = $game['minister'];
                     self::event($game, 'The government was elected.');
-                    if ($game['knight'] >= 3 && $game['players'][$game['minister']]['role'] === 'king') {
+                    if ($game['knight'] >= 3 + self::royalistOffset($game) && $game['players'][$game['minister']]['role'] === 'king') {
                         self::end($game, 'knight', 'The King was elected Minister. The royalists win.');
                         break;
                     }
-                    if ($game['knight'] >= 3) {
+                    if ($game['knight'] >= 3 + self::royalistOffset($game)) {
                         self::event($game, self::name($game, $game['minister']) . ' is not the King.');
                     }
                     self::refill($game);
@@ -302,7 +316,7 @@ final class Game
                 self::enact($game, $policy);
                 break;
             case 'request_veto':
-                self::require($game['phase'] === 'minister_enact' && $actor === $game['minister'] && $game['knight'] >= 5 && empty($game['vetoDenied']), 'Veto is not available.');
+                self::require($game['phase'] === 'minister_enact' && $actor === $game['minister'] && $game['knight'] >= 5 + self::royalistOffset($game) && empty($game['vetoDenied']), 'Veto is not available.');
                 $game['phase'] = 'veto';
                 break;
             case 'veto':
@@ -352,6 +366,13 @@ final class Game
                         self::nextRound($game);
                     }
                 }
+                break;
+            case 'behead':
+                self::require($game['phase'] === 'beheading' && $player['role'] === 'king', 'You cannot behead a player now.');
+                self::require(isset($game['players'][$target]) && $game['players'][$target]['alive'] && $target !== $actor, 'Choose another living player.');
+                $game['players'][$target]['alive'] = false;
+                self::event($game, self::name($game, $target) . ' was secretly beheaded.');
+                self::nextRound($game);
                 break;
             default:
                 throw new DomainException('Unknown action.');

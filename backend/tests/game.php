@@ -103,7 +103,7 @@ foreach ([
     check(count($roles) === 3 && ($roles['king'] ?? 0) === 1 && ($roles['peasant'] ?? 0) === $peasants && ($roles['knight'] ?? 0) === $knights, "Incorrect role distribution for $count players.");
     foreach ($g['players'] as $actor => $_) {
         $view = Game::view($g, $actor);
-        check($view['deckRemaining'] === 17 && $view['burntCount'] === 0, 'The policy deck counts must be visible to every player.');
+        check($view['deckRemaining'] === $peasantPolicies + $knightPolicies && $view['burntCount'] === 0, 'The policy deck counts must be visible to every player.');
     }
     $policies = array_count_values($g['deck']);
     check(count($g['deck']) === $peasantPolicies + $knightPolicies && ($policies['peasant'] ?? 0) === $peasantPolicies && ($policies['knight'] ?? 0) === $knightPolicies, "Incorrect policy deck for $count players.");
@@ -154,8 +154,8 @@ foreach ([
     8 => [null, 'investigate', 'special', 'execute', 'execute'],
     9 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
     10 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
-    11 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
-    20 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
+    11 => ['investigate', 'investigate', 'investigate', 'special', 'execute', 'execute'],
+    20 => ['investigate', 'investigate', 'investigate', 'special', 'execute', 'execute'],
 ] as $count => $powers) {
     foreach ($powers as $index => $expected) {
         $g = game($count);
@@ -169,6 +169,100 @@ foreach ([
         check($g['phase'] === ($expected === null ? 'nominate' : 'executive'), 'A Royalist power must be resolved before the next election.');
     }
 }
+
+foreach ([8, 9, 10, 11, 14, 15, 20] as $count) {
+    foreach ([3, 4] as $policyNumber) {
+        foreach ([false, true] as $chaos) {
+            $g = game($count);
+            foreach ($g['players'] as &$player) $player['role'] = 'peasant';
+            unset($player);
+            $g['players']['p2']['role'] = 'king';
+            $g['players']['p3']['role'] = 'knight';
+            $g['events'] = [];
+            $g['lord'] = 'p0';
+            $g['minister'] = 'p1';
+            $g['peasant'] = $policyNumber - 1;
+            if ($chaos) {
+                $g['tracker'] = 2;
+                $g['deck'][0] = 'peasant';
+                $g['phase'] = 'vote';
+                vote($g, false);
+            } else {
+                $g['phase'] = 'minister_enact';
+                $g['hand'] = ['peasant', 'knight'];
+                Game::act($g, 'p1', 'enact', ['index' => 0]);
+            }
+            $expected = !$chaos && $count >= 9 && ($policyNumber === 3 || ($count > 14 && $policyNumber === 4));
+            check($g['phase'] === ($expected ? 'beheading' : 'nominate'), "Incorrect beheading trigger for $count players at Parliamentarian policy $policyNumber.");
+            if (!$expected) continue;
+
+            $before = Game::view($g, 'p4');
+            check($before['phase'] === 'beheading' && !str_contains(json_encode($before['events']), 'Player 2'), 'The public beheading state must not name the King.');
+            $alternative = $g;
+            $alternative['players']['p2']['role'] = 'knight';
+            $alternative['players']['p3']['role'] = 'king';
+            check(Game::view($alternative, 'p4') === $before, 'The API view must not depend on which player is King.');
+            rejects(fn () => Game::act($g, 'p4', 'behead', ['target' => 'p0']), 'Only the King may behead.');
+            rejects(fn () => Game::act($g, 'p2', 'behead', ['target' => 'p2']), 'The King cannot behead themself.');
+            rejects(fn () => Game::act($g, 'p2', 'behead', ['target' => 'missing']), 'The King must choose a living player.');
+            $g['players']['p5']['alive'] = false;
+            rejects(fn () => Game::act($g, 'p2', 'behead', ['target' => 'p5']), 'The King cannot behead an eliminated player.');
+            $g['players']['p5']['alive'] = true;
+            Game::act($g, 'p2', 'behead', ['target' => 'p0']);
+            Game::act($alternative, 'p3', 'behead', ['target' => 'p0']);
+            check(!$g['players']['p0']['alive'] && $g['phase'] === 'nominate' && $g['lord'] === 'p1', 'Beheading the Lord must advance to the next living Lord.');
+            $after = Game::view($g, 'p4');
+            check(Game::view($alternative, 'p4') === $after, 'The beheading result must not identify its actor in the API view.');
+            check(end($after['events']) === 'Player 0 was secretly beheaded.', 'The chronicle must identify only the victim.');
+            check(!str_contains(json_encode($after['events']), 'Player 2') && !isset($after['players'][2]['role']) && !isset($after['players'][2]['knownRole']), 'The API must not reveal the King through the beheading.');
+            rejects(fn () => Game::act($g, 'p2', 'behead', ['target' => 'p1']), 'A beheading cannot be repeated.');
+        }
+    }
+}
+
+foreach ([10, 11] as $count) {
+    $offset = $count > 10 ? 1 : 0;
+    foreach ([false, true] as $eligible) {
+        $g = game($count);
+        foreach ($g['players'] as &$player) $player['role'] = 'peasant';
+        unset($player);
+        $candidate = nominate($g);
+        $g['players'][$candidate]['role'] = 'king';
+        $g['knight'] = 3 + $offset - ($eligible ? 0 : 1);
+        vote($g, true);
+        check($g['phase'] === ($eligible ? 'game_over' : 'lord_discard'), 'King election must use the player-count threshold.');
+    }
+    $g = game($count);
+    $g['phase'] = 'minister_enact';
+    $g['lord'] = 'p0';
+    $g['minister'] = 'p1';
+    $g['hand'] = ['knight', 'peasant'];
+    $g['knight'] = 4 + $offset;
+    rejects(fn () => Game::act($g, 'p1', 'request_veto'), 'Veto must not be available early.');
+    ++$g['knight'];
+    Game::act($g, 'p1', 'request_veto');
+    check($g['phase'] === 'veto', 'Veto must become available at the correct threshold.');
+    Game::act($g, 'p0', 'veto', ['yes' => false]);
+    Game::act($g, 'p1', 'enact', ['index' => 0]);
+    check($g['phase'] === 'game_over' && $g['winner'] === 'knight', 'Royalist policy victory must use the player-count threshold.');
+}
+
+$g = game(11);
+$g['phase'] = 'minister_enact';
+$g['lord'] = 'p0';
+$g['minister'] = 'p1';
+$g['knight'] = 5;
+$g['hand'] = ['knight', 'peasant'];
+Game::act($g, 'p1', 'enact', ['index' => 0]);
+check($g['phase'] === 'executive' && $g['power'] === 'execute' && $g['winner'] === null, 'The sixth Royalist policy in a large game grants execution rather than victory.');
+
+$g = game(15);
+$g['phase'] = 'minister_enact';
+$g['minister'] = 'p1';
+$g['peasant'] = 4;
+$g['hand'] = ['peasant', 'knight'];
+Game::act($g, 'p1', 'enact', ['index' => 0]);
+check($g['phase'] === 'game_over' && $g['winner'] === 'peasant', 'The fifth Parliamentarian policy wins without another beheading.');
 
 $legacy = Game::lobby('p0', 'Player 0');
 for ($i = 1; $i < 5; ++$i) Game::join($legacy, "p$i", "Player $i");
@@ -268,7 +362,8 @@ Game::act($g, 'p1', 'enact', ['index' => 1]);
 check($g['peasant'] === 1, 'The Minister must enact a policy after a refused veto.');
 
 for ($trial = 0; $trial < 100; ++$trial) {
-    $g = game(random_int(5, 10));
+    $g = game(random_int(5, 20));
+    $totalPolicies = count($g['deck']);
     for ($step = 0; $step < 500 && $g['phase'] !== 'game_over'; ++$step) {
         switch ($g['phase']) {
             case 'nominate':
@@ -288,10 +383,18 @@ for ($trial = 0; $trial < 100; ++$trial) {
                 $data = $g['power'] === 'peek' ? [] : ['target' => $targets[array_rand($targets)]];
                 Game::act($g, $g['lord'], 'power', $data);
                 break;
+            case 'beheading':
+                $king = null;
+                foreach ($g['players'] as $id => $player) {
+                    if ($player['role'] === 'king') $king = $id;
+                }
+                $targets = array_keys(array_filter($g['players'], fn ($p, $id) => $p['alive'] && $id !== $king, ARRAY_FILTER_USE_BOTH));
+                Game::act($g, $king, 'behead', ['target' => $targets[array_rand($targets)]]);
+                break;
             default:
                 throw new RuntimeException('Unexpected phase: ' . $g['phase']);
         }
-        check(count($g['deck']) + count($g['discard']) + count($g['hand']) + $g['peasant'] + $g['knight'] === 17, 'Policies must be conserved throughout the game.');
+        check(count($g['deck']) + count($g['discard']) + count($g['hand']) + $g['peasant'] + $g['knight'] === $totalPolicies, 'Policies must be conserved throughout the game.');
     }
     check($g['phase'] === 'game_over', 'A simulated game did not finish.');
 }
