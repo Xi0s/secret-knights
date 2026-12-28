@@ -1,4 +1,4 @@
-export type Phase = 'lobby' | 'nominate' | 'vote' | 'lord_discard' | 'minister_enact' | 'veto' | 'executive' | 'game_over';
+export type Phase = 'lobby' | 'nominate' | 'vote' | 'lord_discard' | 'minister_enact' | 'veto' | 'executive' | 'beheading' | 'game_over';
 export type Role = 'peasant' | 'knight' | 'king';
 export interface Player {
   id: string;
