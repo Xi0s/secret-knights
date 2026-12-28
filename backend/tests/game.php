@@ -77,6 +77,10 @@ foreach ([5 => [3, 1], 6 => [4, 1], 7 => [4, 2], 8 => [5, 2], 9 => [5, 3], 10 =>
     Game::start($g, 'p0');
     $roles = array_count_values(array_column($g['players'], 'role'));
     check(count($roles) === 3 && ($roles['king'] ?? 0) === 1 && ($roles['peasant'] ?? 0) === $peasants && ($roles['knight'] ?? 0) === $knights, "Incorrect role distribution for $count players.");
+    foreach ($g['players'] as $actor => $_) {
+        $view = Game::view($g, $actor);
+        check($view['deckRemaining'] === 17 && $view['burntCount'] === 0, 'The policy deck counts must be visible to every player.');
+    }
     $policies = array_count_values($g['deck']);
     check(count($g['deck']) === 17 && ($policies['peasant'] ?? 0) === 6 && ($policies['knight'] ?? 0) === 11, 'Incorrect policy deck.');
     check(array_column($g['players'], 'heraldry', 'name') === $shields, 'Starting must preserve shields.');
@@ -162,15 +166,18 @@ check(!isset(Game::view($g, $voters[1])['votes']), 'Unrevealed ballots must stay
 rejects(fn () => Game::act($g, $voters[0], 'vote', ['yes' => false]), 'A player must not vote twice.');
 foreach (array_slice($voters, 1) as $id) Game::act($g, $id, 'vote', ['yes' => true]);
 check($g['phase'] === 'lord_discard' && count($g['hand']) === 3, 'A passed election must begin legislation.');
+check(Game::view($g, $candidate)['deckRemaining'] === 14 && Game::view($g, $candidate)['burntCount'] === 0, 'Drawing policies must update the visible deck count.');
 check(!isset(Game::view($g, $candidate)['hand']), 'The Minister must not see the Lord’s hand.');
 rejects(fn () => Game::act($g, $candidate, 'discard', ['index' => 0]), 'The Minister must not discard for the Lord.');
 $lord = $g['lord'];
 Game::act($g, $lord, 'discard', ['index' => 0]);
 check(count(Game::view($g, $candidate)['hand']) === 2, 'The Minister must receive two policies.');
+check(Game::view($g, $candidate)['deckRemaining'] === 14 && Game::view($g, $candidate)['burntCount'] === 1, 'Discarding a policy must update the visible burnt count.');
 check(!isset(Game::view($g, $lord)['hand']), 'The Lord must not see the Minister’s remaining hand.');
 rejects(fn () => Game::act($g, $lord, 'chat', ['text' => 'hello']), 'Chat must be disabled during legislation.');
 Game::act($g, $candidate, 'enact', ['index' => 0]);
 check($g['peasant'] + $g['knight'] === 1, 'Exactly one policy must be enacted.');
+check(Game::view($g, $candidate)['deckRemaining'] === 14 && Game::view($g, $candidate)['burntCount'] === 2, 'Enacting a policy must update the visible burnt count.');
 
 $g = game();
 $g['deck'][0] = 'peasant';
