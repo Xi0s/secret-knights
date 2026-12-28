@@ -8,6 +8,8 @@ use DomainException;
 
 final class Game
 {
+    private const MAX_PLAYERS = 20;
+
     private static function require(bool $condition, string $message): void
     {
         if (!$condition) {
@@ -29,7 +31,7 @@ final class Game
         return [
             'phase' => 'lobby',
             'host' => $host,
-            'players' => [$host => self::player($name, random_int(0, 9))],
+            'players' => [$host => self::player($name, random_int(0, self::MAX_PLAYERS - 1))],
             'chat' => [],
             'events' => ['The room has been created.'],
             'version' => 1,
@@ -46,7 +48,7 @@ final class Game
         $used = array_column($game['players'], 'heraldry');
         foreach ($game['players'] as &$player) {
             if (!isset($player['heraldry'])) {
-                $available = array_values(array_diff(range(0, 9), $used));
+                $available = array_values(array_diff(range(0, self::MAX_PLAYERS - 1), $used));
                 $player['heraldry'] = $available[0];
                 $used[] = $player['heraldry'];
             }
@@ -57,12 +59,12 @@ final class Game
     public static function join(array &$game, string $id, string $name): void
     {
         self::require($game['phase'] === 'lobby', 'This game has already started.');
-        self::require(count($game['players']) < 10, 'The room is full.');
+        self::require(count($game['players']) < self::MAX_PLAYERS, 'The room is full.');
         foreach ($game['players'] as $player) {
             self::require(mb_strtolower($player['name']) !== mb_strtolower($name), 'That name is already in use.');
         }
         self::assignMissingHeraldry($game);
-        $available = array_values(array_diff(range(0, 9), array_column($game['players'], 'heraldry')));
+        $available = array_values(array_diff(range(0, self::MAX_PLAYERS - 1), array_column($game['players'], 'heraldry')));
         $game['players'][$id] = self::player($name, $available[random_int(0, count($available) - 1)]);
         self::event($game, "$name joined the room.");
     }
@@ -88,14 +90,18 @@ final class Game
         self::require($actor === $game['host'] && $game['phase'] === 'lobby', 'Only the host can start a game.');
         $ids = array_keys($game['players']);
         $count = count($ids);
-        self::require($count >= 5 && $count <= 10, 'A game needs 5 to 10 players.');
-        $knights = match (true) { $count <= 6 => 1, $count <= 8 => 2, default => 3 };
+        self::require($count >= 5 && $count <= self::MAX_PLAYERS, 'A game needs 5 to 20 players.');
+        $knights = intdiv($count - 3, 2);
         $roles = self::shuffled(array_merge(['king'], array_fill(0, $knights, 'knight'), array_fill(0, $count - $knights - 1, 'peasant')));
         self::assignMissingHeraldry($game);
         foreach ($ids as $i => $id) {
             $game['players'][$id] = array_merge(self::player($game['players'][$id]['name'], $game['players'][$id]['heraldry']), ['role' => $roles[$i]]);
         }
-        $game['deck'] = self::shuffled(array_merge(array_fill(0, 6, 'peasant'), array_fill(0, 11, 'knight')));
+        $deckPlayers = max(10, $count);
+        $game['deck'] = self::shuffled(array_merge(
+            array_fill(0, (int) round(6 * $deckPlayers / 10), 'peasant'),
+            array_fill(0, (int) round(11 * $deckPlayers / 10), 'knight')
+        ));
         $game['discard'] = [];
         $game['peasant'] = 0;
         $game['knight'] = 0;

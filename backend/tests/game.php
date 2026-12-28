@@ -64,7 +64,14 @@ Game::join($g, 'p4', 'Player 4');
 rejects(fn () => Game::start($g, 'p1'), 'Only the host may start the game.');
 check($g['phase'] === 'lobby' && count(array_filter($g['players'], fn ($p) => $p['role'] !== null)) === 0, 'A non-host start must not assign roles.');
 
-foreach ([5 => [3, 1], 6 => [4, 1], 7 => [4, 2], 8 => [5, 2], 9 => [5, 3], 10 => [6, 3]] as $count => [$peasants, $knights]) {
+foreach ([
+    5 => [3, 1, 6, 11], 6 => [4, 1, 6, 11], 7 => [4, 2, 6, 11],
+    8 => [5, 2, 6, 11], 9 => [5, 3, 6, 11], 10 => [6, 3, 6, 11],
+    11 => [6, 4, 7, 12], 12 => [7, 4, 7, 13], 13 => [7, 5, 8, 14],
+    14 => [8, 5, 8, 15], 15 => [8, 6, 9, 17], 16 => [9, 6, 10, 18],
+    17 => [9, 7, 10, 19], 18 => [10, 7, 11, 20], 19 => [10, 8, 11, 21],
+    20 => [11, 8, 12, 22],
+] as $count => [$peasants, $knights, $peasantPolicies, $knightPolicies]) {
     $g = Game::lobby('p0', 'Player 0');
     for ($i = 1; $i < $count; ++$i) Game::join($g, "p$i", "Player $i");
     foreach ($g['players'] as $actor => $_) {
@@ -82,7 +89,7 @@ foreach ([5 => [3, 1], 6 => [4, 1], 7 => [4, 2], 8 => [5, 2], 9 => [5, 3], 10 =>
         check($view['deckRemaining'] === 17 && $view['burntCount'] === 0, 'The policy deck counts must be visible to every player.');
     }
     $policies = array_count_values($g['deck']);
-    check(count($g['deck']) === 17 && ($policies['peasant'] ?? 0) === 6 && ($policies['knight'] ?? 0) === 11, 'Incorrect policy deck.');
+    check(count($g['deck']) === $peasantPolicies + $knightPolicies && ($policies['peasant'] ?? 0) === $peasantPolicies && ($policies['knight'] ?? 0) === $knightPolicies, "Incorrect policy deck for $count players.");
     check(array_column($g['players'], 'heraldry', 'name') === $shields, 'Starting must preserve shields.');
     rejects(fn () => Game::start($g, 'p0'), 'A running game cannot be started again.');
     foreach ($g['players'] as $actor => $self) {
@@ -106,12 +113,22 @@ foreach ([5 => [3, 1], 6 => [4, 1], 7 => [4, 2], 8 => [5, 2], 9 => [5, 3], 10 =>
     Game::start($g, 'p0');
     $roles = array_count_values(array_column($g['players'], 'role'));
     check(count($roles) === 3 && ($roles['king'] ?? 0) === 1 && ($roles['knight'] ?? 0) === $knights && ($roles['peasant'] ?? 0) === $peasants, "A rematch must redeal the correct roles for $count players.");
+    $policies = array_count_values($g['deck']);
+    check(($policies['peasant'] ?? 0) === $peasantPolicies && ($policies['knight'] ?? 0) === $knightPolicies, "A rematch must rebuild the policy deck for $count players.");
 }
 
 $full = Game::lobby('p0', 'Player 0');
-for ($i = 1; $i < 10; ++$i) Game::join($full, "p$i", "Player $i");
-rejects(fn () => Game::join($full, 'p10', 'Player 10'), 'An eleventh player must not join.');
-check(count($full['players']) === 10, 'A rejected join must not change the room size.');
+for ($i = 1; $i < 20; ++$i) Game::join($full, "p$i", "Player $i");
+rejects(fn () => Game::join($full, 'p20', 'Player 20'), 'A twenty-first player must not join.');
+check(count($full['players']) === 20, 'A rejected join must not change the room size.');
+
+$large = game(20);
+$candidate = nominate($large);
+vote($large, true);
+check($large['phase'] === 'lord_discard' && count($large['hand']) === 3, 'A full room must be able to elect a government and draw policies.');
+Game::act($large, $large['lord'], 'discard', ['index' => 0]);
+Game::act($large, $candidate, 'enact', ['index' => 0]);
+check($large['peasant'] + $large['knight'] === 1, 'A full room must be able to enact a policy.');
 
 foreach ([
     5 => [null, null, 'peek', 'execute', 'execute'],
@@ -120,6 +137,8 @@ foreach ([
     8 => [null, 'investigate', 'special', 'execute', 'execute'],
     9 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
     10 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
+    11 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
+    20 => ['investigate', 'investigate', 'special', 'execute', 'execute'],
 ] as $count => $powers) {
     foreach ($powers as $index => $expected) {
         $g = game($count);

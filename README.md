@@ -1,6 +1,6 @@
 # Secret Knights
 
-A noncommercial, medieval-themed multiplayer adaptation of *Secret Hitler* for 5–10 players. Players are secretly Parliamentarians, knights, or the King; the knights and King are royalists. Lord and Minister replace the original government titles. React/TypeScript provides the interface, Symfony/PHP owns the game rules, MariaDB persists rooms, and a PHP WebSocket service sends player-specific updates. Optional voice uses WebRTC through a self-hosted TURN relay.
+A noncommercial, medieval-themed multiplayer adaptation of *Secret Hitler* for 5–20 players. Players are secretly Parliamentarians, knights, or the King; the knights and King are royalists. Lord and Minister replace the original government titles. React/TypeScript provides the interface, Symfony/PHP owns the game rules, MariaDB persists rooms, and a PHP WebSocket service sends player-specific updates. Optional voice uses WebRTC through a self-hosted TURN relay.
 
 ## Deploy PHP on Linux without containers
 
@@ -83,7 +83,7 @@ You need Docker Engine with Docker Compose, a public domain, a public IP address
 2. Run `docker compose up -d --build`. MariaDB initializes its schema only on the first startup of a new database volume.
 3. Configure your reverse proxy to terminate TLS and route ordinary traffic to `127.0.0.1:8080` and `/socket` WebSocket upgrades to `127.0.0.1:8081`. Preserve the browser's `Origin` header; it must match `APP_ORIGIN`. An nginx example follows.
 4. Open TCP and UDP port 3478 and UDP ports 49160–50159 to the TURN host. The TURN container uses host networking and therefore requires Linux. If the server is behind NAT, configure coturn's external/public-to-private IP mapping as appropriate for your network. Make sure TURN can communicate with its own public relay addresses. `docker/turnserver.conf` blocks private, loopback, link-local, shared, reserved, multicast, documentation, and IPv6 transition destinations. TCP peer relaying is disabled; TURN over TCP still carries WebRTC UDP traffic. These restrictions intentionally do not support LAN-only voice. Also enforce relay egress restrictions with the host firewall, including any internal services using publicly routable addresses; an address denylist cannot identify those services.
-5. Visit the HTTPS origin, create a room, and share its invitation link. The host can start with 5–10 players.
+5. Visit the HTTPS origin, create a room, and share its invitation link. The host can start with 5–20 players.
 
 ## Hosting in a subfolder
 
@@ -133,6 +133,8 @@ Set up the port 80 to HTTPS redirect separately. Apply connection, request-size,
 The host shares a room link and starts the game when everyone has joined. Each player receives a distinct heraldic shield unrelated to their secret role. Knights can see the other knights and the King, while the King cannot identify the knights, even in a 5–6 player game. Parliamentarians see no other roles. All roles are revealed at the end.
 
 The Lord nominates a Minister, living players vote, and an elected government handles policies privately. A rejected election advances the tracker; three rejections enact the top policy. Royalist policies may grant executive powers, and the veto becomes available after the fifth royalist policy. Parliamentarians win with five Parliamentarian policies or by executing the King. Royalists win with six royalist policies or by electing the King as Minister after three royalist policies.
+
+There is one King and one knight for every two players above three, rounded down. Games with 5–10 players use the standard deck of six Parliamentarian and eleven Royalist policies. For 11–20 players, multiply each count by the player count divided by ten and round to the nearest whole card. Games with 9–20 players use the same executive power track. In larger rooms, scroll the player rows horizontally to see every seat.
 
 Select **Rules** on the welcome screen or at the table for role counts, elections, legislation, and player-count-specific executive powers.
 
