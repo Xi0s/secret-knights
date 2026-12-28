@@ -5,9 +5,11 @@ RUN npm ci --no-audit --no-fund
 COPY index.html tsconfig.json vite.config.ts ./
 COPY frontend ./frontend
 COPY public ./public
+COPY deploy/public ./deploy/public
 ARG APP_BASE_PATH=/
 ARG APP_TRANSPORT=websocket
-RUN APP_BASE_PATH="$APP_BASE_PATH" APP_TRANSPORT="$APP_TRANSPORT" npm run build
+RUN APP_BASE_PATH="$APP_BASE_PATH" APP_TRANSPORT="$APP_TRANSPORT" npm run build && \
+    sed -i 's@api/index.php@index.php@' dist/.htaccess
 
 FROM composer:2 AS dependencies
 WORKDIR /app

@@ -21,7 +21,8 @@ export default defineConfig(({ mode }) => {
         this.emitFile({
           type: 'asset',
           fileName: '.htaccess',
-          source: readFileSync('public/.htaccess', 'utf8').replace('RewriteBase /', `RewriteBase ${base}`),
+          source: readFileSync(transport === 'polling' ? 'deploy/public/.htaccess' : 'public/.htaccess', 'utf8')
+            .replace('RewriteBase /', `RewriteBase ${base}`),
         });
       },
     }],

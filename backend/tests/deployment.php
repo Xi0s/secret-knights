@@ -4,6 +4,18 @@ declare(strict_types=1);
 
 $root = $argv[1] ?? '';
 $public = $argv[2] ?? 'public';
+if (is_dir($root)) {
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::SELF_FIRST,
+    );
+    foreach ($files as $file) {
+        $name = $file->getFilename();
+        if (str_starts_with($name, '._') || in_array($name, ['.DS_Store', '__MACOSX'], true)) {
+            throw new RuntimeException('Deployment bundle contains macOS metadata: ' . $file->getPathname());
+        }
+    }
+}
 if (!is_file($root . "/$public/api/index.php")) {
     throw new RuntimeException('Pass the directory containing the extracted PHP deployment bundle.');
 }
