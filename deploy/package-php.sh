@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# macOS copyfile metadata otherwise creates AppleDouble (._*) archive entries.
+export COPYFILE_DISABLE=1
+
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 shared=false
 name=secret-knights-php
@@ -39,23 +42,25 @@ if $shared; then
     cp -R "$root/dist/assets" "$stage/public/"
 fi
 cp "$root/deploy/api/index.php" "$root/deploy/api/.htaccess" "$stage/public/api/"
-rewrite="$root/public/.htaccess"
+rewrite="$root/deploy/public/.htaccess"
 if $shared; then rewrite="$root/dist/.htaccess"; fi
-sed 's@^RewriteRule \^api(?:/\.\*)?\$ index.php \[END,QSA\]$@RewriteRule ^api(?:/.*)?$ api/index.php [END,QSA]@' \
-    "$rewrite" > "$stage/public/.htaccess"
+cp "$rewrite" "$stage/public/.htaccess"
 if ! $shared; then cp "$root/deploy/secret-knights-socket.service" "$stage/"; fi
 cp "$root/LICENSE" "$stage/"
 
 composer install --working-dir="$stage/app" --no-dev --prefer-dist \
     --no-interaction --no-progress --no-scripts --optimize-autoloader
 mkdir -p "$stage/app/var"
-tar -czf "$output" -C "$stage" .
+tar --exclude='._*' --exclude='.DS_Store' --exclude='__MACOSX' \
+    -czf "$output" -C "$stage" .
 printf 'PHP deployment bundle: %s\n' "$output"
 if $shared; then
     directory="$(dirname -- "$output")"
-    tar -czf "$directory/secret-knights-polling-frontend.tar.gz" -C "$stage" \
+    tar --exclude='._*' --exclude='.DS_Store' --exclude='__MACOSX' \
+        -czf "$directory/secret-knights-polling-frontend.tar.gz" -C "$stage" \
         public/index.html public/assets public/.htaccess LICENSE
-    tar -czf "$directory/secret-knights-polling-backend.tar.gz" -C "$stage" \
+    tar --exclude='._*' --exclude='.DS_Store' --exclude='__MACOSX' \
+        -czf "$directory/secret-knights-polling-backend.tar.gz" -C "$stage" \
         app public/api public/.htaccess LICENSE
     printf 'Frontend: %s\nBackend: %s\n' \
         "$directory/secret-knights-polling-frontend.tar.gz" \
