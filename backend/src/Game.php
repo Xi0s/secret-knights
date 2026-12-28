@@ -359,6 +359,7 @@ final class Game
             'phase' => $game['phase'], 'host' => $game['host'], 'me' => $actor,
             'players' => $players, 'role' => $self['role'], 'private' => $self['private'],
             'events' => $game['events'], 'chat' => $game['chat'], 'version' => $game['version'],
+            'deckRemaining' => count($game['deck'] ?? []), 'burntCount' => count($game['discard'] ?? []),
         ];
         if ($game['phase'] !== 'lobby') {
             foreach (['peasant', 'knight', 'tracker', 'lord', 'minister', 'lastLord', 'lastMinister', 'lastVotes', 'winner', 'power'] as $key) {

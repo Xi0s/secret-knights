@@ -20,6 +20,8 @@ export interface GameState {
   chat: { id: string; name: string; text: string }[];
   hasOlderChat: boolean;
   version: number;
+  deckRemaining: number;
+  burntCount: number;
   peasant?: number;
   knight?: number;
   tracker?: number;

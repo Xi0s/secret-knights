@@ -520,6 +520,10 @@ function App() {
               <Track title="PARLIAMENTARIAN" count={state.peasant ?? 0} max={5} kind="peasant" />
               <Track title="ROYALIST" count={state.knight ?? 0} max={6} kind="knight" />
             </div>
+            {state.phase !== 'lobby' && <div className="policy-counts" aria-label="Policy deck">
+              <span><strong>{state.deckRemaining}</strong> remaining in deck</span>
+              <span><strong>{state.burntCount}</strong> burnt</span>
+            </div>}
             <div className="tracker"><span>FAILED ELECTIONS</span><div>{[1, 2, 3].map(n => <i key={n} className={n <= (state.tracker ?? 0) ? 'active' : ''} />)}</div><small>Three bring chaos</small></div>
             <section className="action-panel" aria-live="polite"><ActionPanel state={state} send={send} /></section>
           </div>
