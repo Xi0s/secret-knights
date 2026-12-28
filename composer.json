@@ -22,6 +22,6 @@
     }
   },
   "scripts": {
-    "test": "php backend/tests/game.php"
+    "test": "php backend/tests/game.php && php backend/tests/room_code.php"
   }
 }

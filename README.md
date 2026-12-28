@@ -146,7 +146,7 @@ Voice is optional. Microphone permission is requested only after choosing to joi
 
 Install PHP 8.3+, Composer, Node.js 22+, and a MariaDB instance. Configure environment variables as in `.env.example`, initialize `backend/schema.sql`, run the Symfony entry point behind a server, and run `php backend/bin/socket.php start`. `npm install` and `npm run dev` start Vite with proxies for the PHP service on port 8080 and WebSocket service on port 8081. For localhost development only, `APP_ORIGIN=http://localhost:5173` is supported; non-local origins require HTTPS.
 
-Run `php backend/tests/game.php` for the game engine checks, `php backend/tests/store.php` against an initialized test database for storage checks, and `npm run build` for the frontend type-check and production bundle.
+Run `php backend/tests/game.php` for the game engine checks, `php backend/tests/room_code.php` for room-code checks, `php backend/tests/store.php` against an initialized test database for storage checks, and `npm run build` for the frontend type-check and production bundle.
 
 Run `php backend/tests/config.php` for root/subfolder configuration and Apache API path handling checks.
 
