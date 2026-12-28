@@ -8,7 +8,24 @@ use Symfony\Component\HttpFoundation\Request;
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 $original = getenv('APP_BASE_PATH');
+$originalTransport = getenv('APP_TRANSPORT');
 try {
+    foreach (['websocket', 'polling'] as $transport) {
+        putenv("APP_TRANSPORT=$transport");
+        if (Config::transport() !== $transport) {
+            throw new RuntimeException('Configured transport changed.');
+        }
+    }
+    putenv('APP_TRANSPORT=invalid');
+    try {
+        Config::transport();
+        throw new LogicException('Invalid transport accepted.');
+    } catch (RuntimeException) {
+    }
+    putenv('APP_TRANSPORT');
+    if (Config::transport() !== 'websocket') {
+        throw new RuntimeException('The default transport must preserve WebSockets.');
+    }
     foreach (['/' => '/api/session', '/games/knights/' => '/games/knights/api/session'] as $base => $url) {
         putenv("APP_BASE_PATH=$base");
         if (Config::basePath() !== $base) {
@@ -39,4 +56,5 @@ try {
     echo "Base path configuration tests passed.\n";
 } finally {
     putenv($original === false ? 'APP_BASE_PATH' : "APP_BASE_PATH=$original");
+    putenv($originalTransport === false ? 'APP_TRANSPORT' : "APP_TRANSPORT=$originalTransport");
 }

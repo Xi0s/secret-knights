@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { GameState, Player, Role, Send, Signal } from './types';
 import { useVoice } from './useVoice';
 import { appPath } from './paths';
+import { polling } from './transport';
 import './style.css';
 
 async function post(url: string, data: object): Promise<{ room: string }> {
@@ -246,12 +247,47 @@ function App() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [copied, setCopied] = useState('');
   const socket = useRef<WebSocket | null>(null);
+  const pendingAction = useRef<AbortController | null>(null);
   const signalHandler = useRef<(message: { from: string; signal: Signal }) => void>(() => {});
   const stopVoice = useRef<(notify?: boolean) => void>(() => {});
+  const acceptState = useCallback((next: GameState) => {
+    setState(previous => !previous || previous.me !== next.me || previous.version <= next.version ? next : previous);
+  }, []);
   const send: Send = useCallback((action, data = {}) => {
+    if (polling) {
+      if (pendingAction.current) {
+        setError('Please wait for the previous action to finish.');
+        return;
+      }
+      const controller = new AbortController();
+      pendingAction.current = controller;
+      void (async () => {
+        try {
+          const response = await fetch(appPath('api/action'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...data, action }),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+          });
+          const message = await response.json();
+          if (controller.signal.aborted) return;
+          if (!response.ok) throw new Error(message.error || 'The action could not be completed.');
+          if (message.type === 'state') {
+            acceptState(message.state);
+          } else if (message.type === 'transfer') {
+            setTransfer(`${location.origin}${appPath(`#claim=${message.claim}`)}`);
+          } else throw new Error('An invalid update was received.');
+        } catch (reason) {
+          if (!controller.signal.aborted) setError(reason instanceof TypeError ? 'Could not confirm the action. Check the updated game before trying again.' : reason instanceof Error ? reason.message : 'The action could not be completed.');
+        } finally {
+          if (pendingAction.current === controller) pendingAction.current = null;
+        }
+      })();
+      return;
+    }
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify({ action, ...data }));
     else setError('Connection lost. Please wait for reconnection.');
-  }, []);
+  }, [acceptState]);
   const voice = useVoice(state, send);
   signalHandler.current = voice.onSignal;
   stopVoice.current = voice.leave;
@@ -318,6 +354,47 @@ function App() {
 
   useEffect(() => {
     if (!room || !authenticated) return;
+    if (polling) {
+      let stopped = false;
+      let retry: ReturnType<typeof setTimeout>;
+      const controller = new AbortController();
+      let delay = 2000;
+      async function poll() {
+        try {
+          const response = await fetch(appPath('api/state'), {
+            cache: 'no-store',
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+          });
+          const message = await response.json();
+          if (stopped) return;
+          if (response.status === 401) {
+            setAuthenticated(false);
+            setState(null);
+            setError('Your seat is no longer available. Ask the host for a transfer link.');
+            return;
+          }
+          if (!response.ok) throw new Error(message.error || 'Could not update the court.');
+          if (message.type !== 'state') throw new Error('An invalid update was received.');
+          acceptState(message.state);
+          setConnection('Connected');
+          delay = 2000;
+        } catch (reason) {
+          if (stopped) return;
+          setConnection('Reconnecting');
+          setError(reason instanceof Error ? reason.message : 'Could not update the court.');
+          delay = Math.min(delay * 2, 10000);
+        }
+        if (!stopped) retry = setTimeout(() => void poll(), delay);
+      }
+      void poll();
+      return () => {
+        stopped = true;
+        clearTimeout(retry);
+        controller.abort();
+        pendingAction.current?.abort();
+        pendingAction.current = null;
+      };
+    }
     let stopped = false;
     let retry: ReturnType<typeof setTimeout>;
     let delay = 1000;
@@ -373,7 +450,7 @@ function App() {
     }
     connect();
     return () => { stopped = true; clearTimeout(retry); socket.current?.close(); socket.current = null; };
-  }, [room, authenticated]);
+  }, [room, authenticated, acceptState]);
 
   async function copy(value: string, type: string) {
     try { await navigator.clipboard.writeText(value); setCopied(type); }
@@ -404,7 +481,7 @@ function App() {
   }
   if (loading) return <main className="centered">Opening the gates…</main>;
   if (!authenticated || !room) return <><Setup room={room} onReady={ready} />{error && <div className="toast" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}</>;
-  if (!state) return <main className="centered">Connecting to the court…</main>;
+  if (!state) return <main className="centered">{error || 'Connecting to the court…'}</main>;
   const me = state.players.find(player => player.id === state.me)!;
   const legislative = ['lord_discard', 'minister_enact', 'veto'].includes(state.phase);
   const canChat = !legislative && (me.alive || ['lobby', 'game_over'].includes(state.phase));
@@ -464,7 +541,7 @@ function App() {
         <section className="identity-card"><span className="identity-icon" aria-hidden="true">{state.role === 'king' ? '♛' : state.role === 'knight' ? '♞' : '⚖'}</span><div><p className="eyebrow">YOUR SECRET IDENTITY</p><h2>{state.role === 'peasant' ? 'Parliamentarian' : state.role === 'knight' ? 'Knight' : state.role === 'king' ? 'The King' : 'Sealed identity'}</h2><p>{state.role === 'peasant' ? 'Protect Parliament from the crown.' : state.role === 'knight' ? 'You know your fellow knights and the King.' : state.role === 'king' ? 'Your knights know you, but you do not know them.' : 'Your role is dealt when the game begins.'}</p></div></section>
         <section className="chronicle"><div className="side-heading"><span>✧</span><h2>The chronicle</h2></div>{state.private.length > 0 && <div className="private-notes"><strong>PRIVATE KNOWLEDGE</strong><p>{state.private[state.private.length - 1]}</p></div>}<ol aria-live="polite">{[...state.events].reverse().slice(0, 1).map((event, index) => <li key={`${index}-${event}`}>{event}</li>)}</ol>{state.private.length > 1 && <div className="private-notes"><strong>EARLIER KNOWLEDGE</strong>{state.private.slice(0, -1).reverse().map((note, i) => <p key={i}>{note}</p>)}</div>}<ol>{[...state.events].reverse().slice(1, 4).map((event, index) => <li key={`${index}-${event}`}>{event}</li>)}</ol></section>
         <section className="table-chat"><div className="side-heading"><span>✉</span><h2>Table talk</h2><small>THE COURT</small></div><div className="chat-log" aria-live="polite">{hasOlderChat && <button className="secondary" onClick={() => void loadOlderChat()}>Load earlier messages</button>}{chatMessages.length === 0 && <p className="muted">The hall is quiet. Start the conversation.</p>}{chatMessages.map(message => <div key={message.id}><strong>{message.name}</strong><p>{message.text}</p></div>)}</div><form onSubmit={event => { event.preventDefault(); if (chat.trim()) { send('chat', { text: chat }); setChat(''); } }}><label className="sr-only" htmlFor="chat">Message</label><input id="chat" value={chat} onChange={event => setChat(event.target.value)} maxLength={500} placeholder={canChat ? 'Address the table…' : 'Chat unavailable'} disabled={!canChat} /><button className="primary" disabled={!canChat || !chat.trim()} aria-label="Send message">➤</button></form></section>
-        <section className="voice-dock"><div><strong>♪ &nbsp;Voice chamber</strong><small>{voice.joined ? `${state.voice.length} connected` : 'Microphone off'}</small></div>{voice.joined ? <div className="button-row"><button className="header-button" onClick={voice.toggleMute} disabled={!voice.canSpeak}>{voice.muted ? 'Unmute' : 'Mute'}</button><button className="header-button" onClick={() => voice.leave()}>Leave</button></div> : <button className="header-button" onClick={() => void voice.join()} disabled={legislative}>Join voice</button>}{voice.error && <p className="error">{voice.error}</p>}{Object.entries(voice.streams).map(([id, stream]) => <Audio key={id} stream={stream} />)}</section>
+        {polling ? <section className="voice-dock"><div><strong>Voice unavailable</strong><small>Shared hosting uses HTTP updates and text chat.</small></div></section> : <section className="voice-dock"><div><strong>♪ &nbsp;Voice chamber</strong><small>{voice.joined ? `${state.voice.length} connected` : 'Microphone off'}</small></div>{voice.joined ? <div className="button-row"><button className="header-button" onClick={voice.toggleMute} disabled={!voice.canSpeak}>{voice.muted ? 'Unmute' : 'Mute'}</button><button className="header-button" onClick={() => voice.leave()}>Leave</button></div> : <button className="header-button" onClick={() => void voice.join()} disabled={legislative}>Join voice</button>}{voice.error && <p className="error">{voice.error}</p>}{Object.entries(voice.streams).map(([id, stream]) => <Audio key={id} stream={stream} />)}</section>}
       </aside>
     </main>
     <footer className="game-footer">A noncommercial adaptation of <a href="https://www.secrethitler.com/" target="_blank" rel="noreferrer">Secret Hitler</a> by Mike Boxleiter, Tommy Maranges, and Mac Schubert · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a></footer>

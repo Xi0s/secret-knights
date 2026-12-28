@@ -1,0 +1,36 @@
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: secret_knights
+      MARIADB_USER: ${DATABASE_USER:?set DATABASE_USER}
+      MARIADB_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+    volumes:
+      - database:/var/lib/mysql
+      - ./backend/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    restart: unless-stopped
+    build:
+      context: .
+      args:
+        APP_BASE_PATH: ${APP_BASE_PATH:-/}
+        APP_TRANSPORT: polling
+    env_file: ${APP_ENV_FILE:-.env}
+    environment:
+      APP_BASE_PATH: ${APP_BASE_PATH:-/}
+      APP_TRANSPORT: polling
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  database:
