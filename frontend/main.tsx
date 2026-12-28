@@ -139,6 +139,7 @@ function RulesButton({ className }: { className: string }) {
 
 function Setup({ room, onReady }: { room: string | null; onReady: (room: string) => void }) {
   const [name, setName] = useState('');
+  const [roomCode, setRoomCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -147,7 +148,8 @@ function Setup({ room, onReady }: { room: string | null; onReady: (room: string)
     setBusy(true);
     setError('');
     try {
-      const result = await post(appPath(room ? `api/rooms/${room}/join` : 'api/rooms'), { name });
+      const code = room ?? roomCode.trim().toLowerCase();
+      const result = await post(appPath(code ? `api/rooms/${encodeURIComponent(code)}/join` : 'api/rooms'), { name });
       onReady(result.room);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Something went wrong.');
@@ -171,8 +173,12 @@ function Setup({ room, onReady }: { room: string | null; onReady: (room: string)
         <form onSubmit={submit}>
           <label htmlFor="name">Your name</label>
           <input id="name" autoComplete="nickname" maxLength={24} value={name} onChange={event => setName(event.target.value)} placeholder="Enter your name" required />
+          {!room && <>
+            <label htmlFor="room-code">Room code (leave blank to create a room)</label>
+            <input id="room-code" autoCapitalize="none" autoComplete="off" maxLength={25} value={roomCode} onChange={event => setRoomCode(event.target.value)} placeholder="e.g. silver-knight" pattern="(?:[a-fA-F0-9]{32}|[a-zA-Z]{3,12}-[a-zA-Z]{3,12})" title="Enter the two-word room code." />
+          </>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary full" disabled={busy}>{busy ? 'Please wait…' : room ? 'Enter the court →' : 'Create the court →'}</button>
+          <button className="primary full" disabled={busy}>{busy ? 'Please wait…' : room ? 'Enter the court →' : roomCode.trim() ? 'Join the court →' : 'Create the court →'}</button>
         </form>
       </section>
       <RulesButton className="secondary" />
@@ -329,7 +335,7 @@ function App() {
           const body = await response.json();
           if (active) {
             if (body.room && (!invite || invite === body.room)) enter(body.room);
-            else if (invite && /^[a-f0-9]{32}$/.test(invite)) setRoom(invite);
+            else if (invite && /^(?:[a-f0-9]{32}|[a-z]{3,12}-[a-z]{3,12})$/.test(invite)) setRoom(invite);
           }
         }
       } catch (reason) {
@@ -454,7 +460,7 @@ function App() {
 
   async function copy(value: string, type: string) {
     try { await navigator.clipboard.writeText(value); setCopied(type); }
-    catch { setError('Could not copy the link. Select it manually.'); }
+    catch { setError('Could not copy. Select it manually.'); }
   }
 
   async function loadOlderChat() {
@@ -545,8 +551,8 @@ function App() {
       </aside>
     </main>
     <footer className="game-footer">A noncommercial adaptation of <a href="https://www.secrethitler.com/" target="_blank" rel="noreferrer">Secret Hitler</a> by Mike Boxleiter, Tommy Maranges, and Mac Schubert · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a></footer>
-    {inviteOpen && <div className="modal-backdrop" role="presentation"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="invite-title"><h2 id="invite-title">Invite players</h2><label htmlFor="room-invite">Room invitation</label><input id="room-invite" readOnly value={invite} onFocus={event => event.currentTarget.select()} /><div className="button-row"><button className="primary" onClick={() => void copy(invite, 'invite')}>{copied === 'invite' ? 'Copied' : 'Copy invite link'}</button><button className="secondary" onClick={() => setInviteOpen(false)}>Close</button></div></div></div>}
-    {hostControls && <div className="modal-backdrop" role="presentation"><div className="modal host-modal" role="dialog" aria-modal="true" aria-labelledby="host-title"><p className="eyebrow">THE HOST'S PRIVILEGE</p><h2 id="host-title">Host controls</h2><p>Invite players or manage seats. A transfer gives its recipient access to that player's secret role.</p><label htmlFor="invite-link">Room invitation</label><input id="invite-link" readOnly value={invite} onFocus={event => event.currentTarget.select()} /><button className="secondary" onClick={() => void copy(invite, 'invite')}>{copied === 'invite' ? 'Copied' : 'Copy invite link'}</button><div className="host-players">{state.players.map(player => <div key={player.id}><span>{player.name}</span>{state.phase === 'lobby' && player.id !== state.me && <button className="secondary" onClick={() => send('remove', { target: player.id })}>Remove</button>}<button className="secondary" onClick={() => { send('transfer', { target: player.id }); setHostControls(false); }}>Transfer seat</button></div>)}</div><button className="primary" onClick={() => setHostControls(false)}>Close</button></div></div>}
+    {inviteOpen && <div className="modal-backdrop" role="presentation"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="invite-title"><h2 id="invite-title">Invite players</h2><label htmlFor="room-code-invite">Room code</label><input id="room-code-invite" readOnly value={room} onFocus={event => event.currentTarget.select()} /><div className="button-row"><button className="secondary" onClick={() => void copy(room, 'room')}>{copied === 'room' ? 'Copied code' : 'Copy room code'}</button></div><label htmlFor="room-invite">Room invitation</label><input id="room-invite" readOnly value={invite} onFocus={event => event.currentTarget.select()} /><div className="button-row"><button className="primary" onClick={() => void copy(invite, 'invite')}>{copied === 'invite' ? 'Copied' : 'Copy invite link'}</button><button className="secondary" onClick={() => setInviteOpen(false)}>Close</button></div></div></div>}
+    {hostControls && <div className="modal-backdrop" role="presentation"><div className="modal host-modal" role="dialog" aria-modal="true" aria-labelledby="host-title"><p className="eyebrow">THE HOST'S PRIVILEGE</p><h2 id="host-title">Host controls</h2><p>Invite players or manage seats. A transfer gives its recipient access to that player's secret role.</p><label htmlFor="room-code-host">Room code</label><input id="room-code-host" readOnly value={room} onFocus={event => event.currentTarget.select()} /><button className="secondary" onClick={() => void copy(room, 'room')}>{copied === 'room' ? 'Copied code' : 'Copy room code'}</button><label htmlFor="invite-link">Room invitation</label><input id="invite-link" readOnly value={invite} onFocus={event => event.currentTarget.select()} /><button className="secondary" onClick={() => void copy(invite, 'invite')}>{copied === 'invite' ? 'Copied' : 'Copy invite link'}</button><div className="host-players">{state.players.map(player => <div key={player.id}><span>{player.name}</span>{state.phase === 'lobby' && player.id !== state.me && <button className="secondary" onClick={() => send('remove', { target: player.id })}>Remove</button>}<button className="secondary" onClick={() => { send('transfer', { target: player.id }); setHostControls(false); }}>Transfer seat</button></div>)}</div><button className="primary" onClick={() => setHostControls(false)}>Close</button></div></div>}
     {transfer && <div className="modal-backdrop" role="presentation"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="transfer-title"><p className="eyebrow">PRIVATE SEAT TRANSFER</p><h2 id="transfer-title">Share with care</h2><p>Anyone with this one-use link can take the seat and see its secret role. It expires in 15 minutes. The previous session is revoked when used.</p><input readOnly aria-label="Seat transfer link" value={transfer} onFocus={event => event.currentTarget.select()} /><div className="button-row"><button className="primary" onClick={() => void copy(transfer, 'transfer')}>{copied === 'transfer' ? 'Copied ✓' : 'Copy private link'}</button><button className="secondary" onClick={() => setTransfer('')}>Close</button></div></div></div>}
     {error && <div className="toast" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}
   </div>;

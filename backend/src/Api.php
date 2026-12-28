@@ -69,11 +69,25 @@ final class Api
             $store = new Store();
             $store->throttle('create:' . $request->getClientIp(), 20, 3600);
             [$room, $token] = $store->transaction(function () use ($store, $name) {
-                $room = bin2hex(random_bytes(16));
                 $player = bin2hex(random_bytes(16));
                 $game = Game::lobby($player, $name);
                 $stmt = $store->db->prepare('INSERT INTO rooms (id, state, updated_at) VALUES (?, ?, NOW())');
-                $stmt->execute([$room, json_encode($game, JSON_THROW_ON_ERROR)]);
+                $room = null;
+                for ($attempt = 0; $attempt < 100; ++$attempt) {
+                    $candidate = RoomCode::generate();
+                    try {
+                        $stmt->execute([$candidate, json_encode($game, JSON_THROW_ON_ERROR)]);
+                        $room = $candidate;
+                        break;
+                    } catch (\PDOException $e) {
+                        if ((int) ($e->errorInfo[1] ?? 0) !== 1062) {
+                            throw $e;
+                        }
+                    }
+                }
+                if ($room === null) {
+                    throw new \RuntimeException('Could not reserve a unique room code.');
+                }
                 return [$room, $store->createSession($room, $player)];
             });
             return $this->response(['room' => $room], $token);
@@ -85,7 +99,7 @@ final class Api
         return $this->handle(function () use ($request, $room) {
             $data = $this->request($request);
             $name = $this->name($data);
-            if (!preg_match('/^[a-f0-9]{32}$/D', $room)) {
+            if (!RoomCode::isValid($room)) {
                 throw new DomainException('Invalid room.');
             }
             $store = new Store();
