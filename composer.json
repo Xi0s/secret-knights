@@ -1,0 +1,27 @@
+{
+  "name": "secret-knights/game",
+  "description": "A multiplayer medieval social deduction game",
+  "license": "CC-BY-NC-SA-4.0",
+  "type": "project",
+  "require": {
+    "php": "^8.3",
+    "symfony/dotenv": "^6.4",
+    "symfony/framework-bundle": "^6.4",
+    "symfony/http-foundation": "^6.4",
+    "symfony/yaml": "^6.4",
+    "workerman/workerman": "^5.2.4"
+  },
+  "autoload": {
+    "psr-4": {
+      "SecretKnights\\": "backend/src/"
+    }
+  },
+  "config": {
+    "platform": {
+      "php": "8.3.0"
+    }
+  },
+  "scripts": {
+    "test": "php backend/tests/game.php"
+  }
+}
